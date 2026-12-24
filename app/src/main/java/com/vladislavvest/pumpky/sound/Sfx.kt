@@ -38,6 +38,7 @@ class Sfx(private val app: PumpkyApp) {
     private val bellId = pool.load(app, R.raw.bell, 1)
     private val splashId = pool.load(app, R.raw.splash, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
+    private val owlId = pool.load(app, R.raw.owl, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
     private val thunders = intArrayOf(R.raw.thunder1, R.raw.thunder2, R.raw.thunder3, R.raw.thunder4, R.raw.thunder5, R.raw.thunder6).map { pool.load(app, it, 1) }
     private var lastThunder = -1
@@ -117,6 +118,10 @@ class Sfx(private val app: PumpkyApp) {
     fun squeak() = play(squeakId, 0.4f, 0.9f + (Math.random() * 0.2).toFloat())
     /** Каменная ступенька. [semitones] — сколько полутонов от «до» второй октавы, от -12 до 12. */
     fun note(semitones: Int) = play(noteId, 0.55f, Math.pow(2.0, semitones / 12.0).toFloat())
+    /** Сова на ветке ухает тише, чем когда зовёт к цели. */
+    fun hoot() = play(owlId, 0.32f, 0.95f + (Math.random() * 0.1).toFloat())
+    /** Выпало что-то редкое. */
+    fun gold() = play(golden, 0.5f)
     fun bell() = play(bellId, 0.65f)
     fun splash() = play(splashId, 0.55f, 0.85f + (Math.random() * 0.3).toFloat())
     fun rustle() = play(snowId, 0.4f, 1.5f + (Math.random() * 0.3).toFloat())

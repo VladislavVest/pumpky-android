@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +59,7 @@ import com.vladislavvest.pumpky.Own
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.achievementText
+import com.vladislavvest.pumpky.owlHint
 import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.HUT_SCENE
@@ -100,6 +102,7 @@ fun AppRoot(start: String = "main") {
 fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
     val app = PumpkyApp.instance
     var count by rememberSaveable { mutableIntStateOf(6) }
+    var sure by remember { mutableStateOf(false) }
     var gladesOpen by remember { mutableStateOf(false) }
     val several = app.game.world.glades.size > 1
     ForestScene(dim = 0f) {
@@ -130,6 +133,10 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
                     GhostButton(tr("📊 Статистика", "📊 Stats"), Modifier.weight(1f), onClick = openStats)
                     GhostButton(tr("⚙️ Меню", "⚙️ Menu"), Modifier.weight(1f), onClick = openMenu)
                 }
+                Spacer(Modifier.height(10.dp))
+                val exit = rememberExit { sure = true }
+                GhostButton(if (sure) tr("🚪 Нажми ещё раз, чтобы выйти", "🚪 Tap again to exit") else tr("🚪 Выход", "🚪 Exit"), Modifier.fillMaxWidth(), color = if (sure) Pal.Gold else Pal.Soft, onClick = exit)
+                LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(EXIT_MS); sure = false } }
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -178,7 +185,6 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     var part by rememberSaveable { mutableStateOf(startPart) }
     var askNew by remember { mutableStateOf(false) }
     var askReset by remember { mutableStateOf(false) }
-    var askExit by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var rights by remember { mutableStateOf(false) }
     var glades by remember { mutableStateOf(false) }
@@ -220,8 +226,8 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
         }
         "pumpkins" -> Page(tr("Тыквы", "Pumpkins"), back) {
             Section(tr("Вид", "Look")) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 3) {
-                SKINS.forEach { sk ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SKINS.chunked(3).forEach { row -> Snug { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { sk ->
                     val on = p.skin == sk.id
                     val shape = RoundedCornerShape(14.dp)
                     Column(
@@ -230,9 +236,9 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         PumpkinPicture(remember { Pumpkin(1) }, sk, 0f, false, Modifier.size(58.dp))
-                        Text((if (L.en) sk.en else sk.ru).substringAfter(' '), style = MaterialTheme.typography.labelSmall, color = if (on) Pal.Gold else Pal.Soft, textAlign = TextAlign.Center, maxLines = 1)
+                        Text(if (L.en) sk.en else sk.ru, style = MaterialTheme.typography.labelSmall, color = if (on) Pal.Gold else Pal.Soft, textAlign = TextAlign.Center, maxLines = 1)
                     }
-                }
+                } } } }
             }
             }
             Section(tr("Лопанье", "Popping")) {
@@ -330,7 +336,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             if (game.state.pumpkins.isNotEmpty()) GhostButton(tr("🌱 Новая сессия", "🌱 New session"), Modifier.fillMaxWidth(), color = Pal.Gold) { askNew = true }
             Section(tr("Настройки", "Settings")) {
             if (!Notifier.allowed(ctx)) LinkRow(tr("🔔 Уведомления выключены", "🔔 Notifications are off"), tr("Без них не услышишь таймер с погашенным экраном. Нажми, чтобы включить", "Without them you won't hear the timer with the screen off. Tap to enable"), Pal.Orange) {
-                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                Notifier.openSettings(ctx)
             }
                 LinkRow(tr("🏞️ Поляны", "🏞️ Gardens"), tr("Сегодня, месяц, учёба: до 5 штук", "Today, month, study: up to 5")) { glades = true }
                 LinkRow(tr("🎃 Тыквы", "🎃 Pumpkins"), tr("Скины, золотые, комбо, вибрация", "Skins, golden, combo, vibration")) { app.sfx.open(); part = "pumpkins" }
@@ -353,7 +359,6 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { app.sfx.open(); part = "about" }
             }
             PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
-            GhostButton(tr("🚪 Выход", "🚪 Exit"), Modifier.fillMaxWidth()) { if (game.world.anyRunning) askExit = true else app.exit(ctx) }
             Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Text(
                 tr("© 2026 Vestimo Studio. Все права защищены. Копировать, изменять и продавать без разрешения автора нельзя.", "© 2026 Vestimo Studio. All rights reserved. No copying, modifying or selling without the author's permission."),
@@ -372,15 +377,6 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
         tr("Вернуть настройки?", "Reset settings?"), tr("Звук, лес и скин станут как в начале. Тыквы и статистика останутся.", "Sound, forest and skin go back to defaults. Pumpkins and stats stay."),
         tr("Вернуть", "Reset"), { askReset = false },
     ) { askReset = false; p.reset(); own.show(""); L.apply(p.lang); game.rulesChanged() }
-    if (askExit) ForestDialog({ askExit = false }) {
-        DialogTitle(tr("Выйти?", "Exit?"))
-        DialogText(tr("Тыквы ещё в работе. Время может идти и без приложения, а можно поставить всё на паузу.", "Pumpkins are still at work. Time can keep running without the app, or you can pause everything."))
-        PrimaryButton(tr("Выйти, время пусть идёт", "Exit, keep the time running"), Modifier.fillMaxWidth()) { askExit = false; app.exit(ctx) }
-        Spacer(Modifier.height(8.dp))
-        GhostButton(tr("Поставить всё на паузу и выйти", "Pause everything and exit"), Modifier.fillMaxWidth(), color = Pal.Gold) { askExit = false; game.pauseEverywhere(); app.exit(ctx) }
-        Spacer(Modifier.height(8.dp))
-        GhostButton(tr("Остаться", "Stay"), Modifier.fillMaxWidth()) { askExit = false }
-    }
     if (about) AboutDialog { about = false }
     if (rights) RightsDialog { rights = false }
 }
@@ -478,6 +474,7 @@ fun StatsScreen(onBack: () -> Unit) {
     val st = s.stats
     val today = game.today()
     var askClear by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
     fun min(ms: Long) = "${ms / 60_000} " + tr("мин", "min")
 
     Page(tr("Статистика", "Stats"), onBack) {
@@ -498,11 +495,12 @@ fun StatsScreen(onBack: () -> Unit) {
             track?.let { Fact(tr("Любимый трек", "Favourite track"), it) }
             skin?.let { Fact(tr("Любимый скин", "Favourite skin"), if (L.en) it.en else it.ru) }
         }
+        game.world.paper?.let { paper -> GhostButton(tr("Последняя «Лесная газета»", "The latest Forest Times"), Modifier.fillMaxWidth(), color = Pal.Gold) { game.paperRead(); reading = true } }
         val have = Feats.ALL.count { it in st.achieved }
         Section(tr("Достижения", "Achievements") + "  $have/${Feats.ALL.size}") {
             if (game.goldCat) ToggleRow(tr("🐈 Золотой кот", "🐈 Golden cat"), app.prefs.goldCat, tr("Награда за все достижения", "The reward for every achievement")) { app.prefs.goldCat = it }
             else Text(
-                tr("🐈 Открой все, и по лесу пойдёт золотой кот. Осталось: ", "🐈 Unlock them all and a golden cat will walk the forest. Left: ") + Feats.left(st) + tr(". Праздники, полнолуние и пятница 13-е не обязательны.", ". Holidays, the full moon and Friday the 13th are optional."),
+                tr("🐈 Открой все, и по лесу пойдёт золотой кот. Осталось: ", "🐈 Unlock them all and a golden cat will walk the forest. Left: ") + Feats.left(st) + tr(". Праздники, полнолуние, пятница 13-е и 667-я шутка не обязательны.", ". Holidays, the full moon, Friday the 13th and joke 667 are optional."),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -521,11 +519,16 @@ fun StatsScreen(onBack: () -> Unit) {
                         )
                     }
                 }
+                // сова подсказывает один секрет в день
+                Feats.SECRET.filter { it !in st.achieved }.let { it[(today % it.size).toInt()] }.let { key ->
+                    Text(tr("Сова шепчет: ", "The owl whispers: ") + owlHint(key), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = Pal.Gold)
+                }
                 Text(tr("Трогай всё, что видишь в лесу, и заглядывай в необычное время.", "Touch everything you see in the forest, and drop by at odd hours."), style = MaterialTheme.typography.bodySmall)
             }
         }
         if (st.days.isNotEmpty()) GhostButton(tr("🗑 Сбросить статистику", "🗑 Clear stats"), Modifier.fillMaxWidth(), color = Pal.Muted) { askClear = true }
     }
+    if (reading) game.world.paper?.let { PaperView(it) { reading = false } }
     if (askClear) Confirm(
         tr("Сбросить статистику?", "Clear stats?"), tr("Минуты, серия и достижения обнулятся. Вернуть их будет нельзя.", "Minutes, streak and achievements will be erased. This can't be undone."),
         tr("Сбросить", "Clear"), { askClear = false },
@@ -564,7 +567,7 @@ private fun Tile(name: String, value: String, note: String, modifier: Modifier) 
 private fun WeekChart(days: List<Pair<Long, Int>>) {
     val max = days.maxOf { it.second }.coerceAtLeast(1)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        days.forEachIndexed { i, (day, v) ->
+        days.forEachIndexed { i, (day, v) -> Snug {
             val now = i == days.lastIndex
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$v", style = MaterialTheme.typography.labelSmall, color = if (v > 0) Pal.Gold else Pal.Muted, maxLines = 1)
@@ -578,10 +581,10 @@ private fun WeekChart(days: List<Pair<Long, Int>>) {
                 }
                 Text(
                     LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.SHORT, L.locale).replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.labelSmall, color = if (now) Pal.Gold else Pal.Muted,
+                    style = MaterialTheme.typography.labelSmall, color = if (now) Pal.Gold else Pal.Muted, maxLines = 1,
                 )
             }
-        }
+        } }
     }
 }
 

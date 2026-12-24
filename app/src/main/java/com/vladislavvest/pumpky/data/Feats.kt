@@ -27,11 +27,11 @@ object Feats {
         "ghost", "cat_ghost", "hut_eyes", "hut_dance", "stairs_guest", "ravens_fly", "ravens_gaze", "crowbox_hello", "mill_shadow", "mill_steps",
     )
     /** Пока не открыты, видны только как «???». */
-    val SECRET = EGGS + listOf("idle", "undo10", "oops", "owl3", "black_cat", "full_moon")
+    val SECRET = EGGS + listOf("idle", "undo10", "oops", "owl3", "black_cat", "full_moon", "joke667")
     val ALL = WORK + FOREST + HOLIDAYS + SECRET
 
-    /** Зависят от календаря. Для золотого кота не нужны, иначе ждать пришлось бы год. */
-    val RARE = HOLIDAYS + listOf("black_cat", "full_moon")
+    /** Зависят от календаря или большой удачи. Для золотого кота не нужны, иначе ждать пришлось бы год. */
+    val RARE = HOLIDAYS + listOf("black_cat", "full_moon", "joke667")
     /** Награда за всё остальное. Остаётся навсегда, даже если потом добавятся новые достижения. */
     const val GOLD_CAT = "gold_cat"
 

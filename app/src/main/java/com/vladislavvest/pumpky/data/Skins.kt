@@ -56,7 +56,7 @@ val SKINS = listOf(
         R.drawable.skin_santa, R.drawable.skin_santa_broken,
     ),
     Skin(
-        "tree", "Ёлочная", "Christmas tree",
+        "tree", "Ёлочная", "Fir tree",
         Splat(listOf(0xFF16A34A, 0xFF22C55E, 0xFFEF4444, 0xFFFACC15, 0xFF38BDF8, 0xFF15803D), 0xFFFEF08A, 60f, 2.5f),
         R.drawable.skin_tree, R.drawable.skin_tree_broken,
     ),

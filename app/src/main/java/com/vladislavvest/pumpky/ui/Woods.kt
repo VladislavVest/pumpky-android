@@ -58,6 +58,7 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
         Trick(tr("Глаза в кустах", "Eyes in the bushes")) { t, _ -> watch(t) },
         Trick(tr("Падающая звезда", "Shooting star")) { t, _ -> star(t) },
         Trick(tr("Кошка охотится на светлячка", "The cat hunts a firefly")) { _, _ -> CatHunt.call() },
+        Trick(tr("Сова на камне (разбуди её)", "The owl on the stone (wake her)")) { t, s -> callOwl(t, s) },
     )
 
     private fun howl(t: Float, stage: Stage) {
@@ -107,7 +108,7 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
     private fun scareHog(t: Float, stage: Stage) {
         if (hogScared > 0f) return
         hogScared = t
-        stage.sfx.snort(); stage.after(1_000) { stage.sfx.rustle() }
+        stage.sfx.snort(); stage.bump("hog"); stage.after(1_000) { stage.sfx.rustle() }
     }
 
     private fun watch(t: Float) {
@@ -127,7 +128,10 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
         return Offset(starFrom.x + starSide * 640f * u, starFrom.y + 330f * u + 60f * u * u)
     }
 
-    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = witch.tap(p, minR, t, stage)
+    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = witch.tap(p, minR, t, stage) { text, at, place -> speak(text, at, place = place) }
+
+    /** Садится на тот камень, что ближе: ёжик тогда выглядывает из-за дальнего. */
+    override val perch = Perch(Offset(600f, 1684f), 176f)
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         if (t - starAt in 0f..STAR && (p - starPlace(t)).getDistance() < maxOf(120f, minR * 2.4f)) {

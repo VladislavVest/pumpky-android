@@ -79,6 +79,7 @@ import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GOLDEN_SPLAT
 import com.vladislavvest.pumpky.data.GameLogic
+import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.data.Pumpkin
 import com.vladislavvest.pumpky.data.SKINS
 import com.vladislavvest.pumpky.data.skin
@@ -143,6 +144,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
 
     // лопнул тыкву и ничем не занят: можно спросить, нравится ли
     var popped by remember { mutableStateOf(0) }
+    var untilJoke by remember { mutableStateOf(3 + kotlin.random.Random.nextInt(5)) }
     LaunchedEffect(popped) {
         if (popped == 0) return@LaunchedEffect
         delay(3_500)
@@ -165,6 +167,8 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
                 is Game.Fx.Boo -> boo = fx.id
                 is Game.Fx.Popped -> {
                     popped++
+                    // иногда лес отзывается шуткой, но ничего важного не перебивает
+                    if (!prefs.focus && !fx.golden && !fx.allPopped && --untilJoke <= 0) { untilJoke = 5 + kotlin.random.Random.nextInt(5); launch { delay(650); if (toast == null && game.news.isEmpty()) toast = Jokes.next(Jokes.Kind.POP) } }
                     val at = places[fx.id]?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: return@collect
                     val splat = if (fx.golden) GOLDEN_SPLAT else SKINS.skin(prefs.skin).splat
                     bursts += Burst(at, splat, fx.golden, fx.combo, prefs.popPower, prefs.skin)
@@ -191,7 +195,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
             }
         } finally { view.keepScreenOn = false }
     }
-    LaunchedEffect(toast) { if (toast != null) { delay(2600); toast = null } }
+    LaunchedEffect(toast) { toast?.let { delay((Jokes.seconds(it) * 1000).toLong()); toast = null } }
     LaunchedEffect(s.allPopped, s.summaryShown) {
         if (s.allPopped && !s.summaryShown) { delay(2200); game.summaryShown(); summary = true }
     }
@@ -200,7 +204,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 GladeTabs { gladesOpen = true }
-                TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Вернуть карточки можно кнопкой в углу", "Just the forest. Bring the cards back with the corner button") })
+                Snug { TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Вернуть карточки можно кнопкой в углу", "Just the forest. Bring the cards back with the corner button") }) }
                 BreakBar()
                 Grid(
                     Modifier.weight(1f), hiding, places, trash, grown, { grown = null }, boo, { boo = null },
@@ -216,10 +220,10 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
                     },
                     onEdit = { editing = it },
                 )
-                BottomBar(onTimer = { alarmOpen = true }, openStats, openMenu)
+                Snug { BottomBar(onTimer = { alarmOpen = true }, openStats, openMenu) { toast = tr("Нажми ещё раз, чтобы выйти. Всё сохранено", "Tap again to exit. Everything is saved") } }
             }
         }
-        if (prefs.cat) GardenCat(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 6.dp else 66.dp), startCat)
+        if (prefs.cat) GardenCat(zen, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 6.dp else 66.dp), startCat)
         BurstLayer(bursts)
         combos.forEach { (key, c) -> androidx.compose.runtime.key(key) { ComboLabel(c) { combos.remove(key) } } }
         if (bats) Bats { bats = false }
@@ -244,6 +248,17 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             toast?.let { Pill { Text(it, style = MaterialTheme.typography.labelMedium, color = Pal.Gold, textAlign = TextAlign.Center) } }
+            if (!zen && game.world.paperFresh && game.undo == null && game.removed == null) game.world.paper?.let { paper ->
+                Pill {
+                    Text(tr("Вышла «Лесная газета»", "The Forest Times is out"), style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.padding(4.dp))
+                    Text(
+                        tr("Читать", "Read"), style = MaterialTheme.typography.labelMedium, color = Pal.Orange,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.sfx.open(); game.paperRead(); Pranks.paper = paper }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                    Text("✕", style = MaterialTheme.typography.labelMedium, color = Pal.Muted, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.sfx.click(); game.paperRead() }.semantics { contentDescription = tr("Закрыть", "Close") }.padding(horizontal = 8.dp, vertical = 6.dp))
+                }
+            }
             if (!zen) game.removed?.let {
                 Pill {
                     Text(tr("Тыква удалена", "Pumpkin removed"), style = MaterialTheme.typography.labelMedium)
@@ -278,6 +293,8 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         null -> Unit
     }
     Pranks.shot?.let { PostcardView(it) { Pranks.shot = null } }
+    Pranks.note?.let { NoteView(it) { Pranks.note = null } }
+    Pranks.paper?.let { PaperView(it) { Pranks.paper = null } }
     SignalDialogs()
 }
 
@@ -453,17 +470,19 @@ private fun GoalChip(onClick: () -> Unit) {
 }
 
 @Composable
-private fun BottomBar(onTimer: () -> Unit, openStats: () -> Unit, openMenu: () -> Unit) {
+private fun BottomBar(onTimer: () -> Unit, openStats: () -> Unit, openMenu: () -> Unit, exitHint: () -> Unit) {
     val app = PumpkyApp.instance
     val s = app.game.state
+    val exit = rememberExit(exitHint)
     Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp, top = 4.dp).fillMaxWidth().then(Bar).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         val m = Modifier.weight(1f)
         NavBtn("🎯", tr("Фокус", "Focus"), m, app.prefs.focus) { app.prefs.focus = !app.prefs.focus }
         val left = s.alarmAt?.let { GameLogic.short((it - app.game.now + 999).coerceAtLeast(0)) }
         NavBtn("⏱️", left ?: tr("Таймер", "Timer"), m, left != null, onTimer)
-        NavBtn("➕", tr("Тыква", "Pumpkin"), m, false) { app.game.add() }
+        NavBtn("➕", tr("Тыква", "Plant"), m, false) { app.game.add() }
         NavBtn("📊", tr("Статы", "Stats"), m, false, openStats)
         NavBtn("⚙️", tr("Меню", "Menu"), m, false, openMenu)
+        NavBtn("🚪", tr("Выход", "Exit"), m, false, exit)
     }
 }
 
@@ -566,7 +585,7 @@ private fun Grid(
     ) {
         items(list, key = { it.id }) { p ->
             val dragged = p.id == dragId
-            PumpkinCard(
+            Snug { PumpkinCard(
                 p, game.titleOf(s, p), p.title.isBlank(), dimmed = dimOthers && !p.running, dragged = dragged,
                 modifier = (if (dragged) Modifier.zIndex(2f).graphicsLayer {
                     val info = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == p.id }
@@ -579,7 +598,7 @@ private fun Grid(
                 // отпустили после перетаскивания — это не нажатие
                 onPumpkin = { if (dragId == null) tap(p) }, onTimer = { if (dragId == null) { app.sfx.click(); game.toggle(p.id) } },
                 onTitle = { if (dragId == null) { app.sfx.click(); onEdit(p.id) } },
-            )
+            ) }
         }
     }
 }
@@ -648,7 +667,7 @@ private fun PumpkinCard(
         }
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x610A0E18)).clickable(onClick = onTitle)
-                .heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+                .heightIn(min = 38.dp).padding(horizontal = 3.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(

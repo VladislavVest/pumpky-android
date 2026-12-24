@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.vladislavvest.pumpky.BuildConfig
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Jokes
+import com.vladislavvest.pumpky.data.Paper
 import com.vladislavvest.pumpky.tr
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -85,6 +87,11 @@ object Pranks {
             Test(null, tr("Дело «Кот»", "A task named «Cat»"), true) { _, _, _ -> game.react(0, Word.CAT) },
             Test(null, tr("Ворон со скриншотом (поймай его)", "The raven with a screenshot (catch it)"), true) { _, _, _ -> game.react(0, Word.CROWBOX) },
             Test(null, tr("Кошка охотится на светлячка", "The cat hunts a firefly"), true) { _, _, _ -> CatHunt.call() },
+            Test(null, tr("Скриншот ворона сразу", "The raven's screenshot right away"), true) { _, _, _ -> shot = Postcard.next() },
+            Test(null, tr("Шутка за лопнутую тыкву", "A joke for a popped pumpkin"), false) { _, _, s -> s.say(Jokes.next(Jokes.Kind.POP)) },
+            Test(null, tr("Лесная газета", "The forest newspaper"), true) { _, _, _ -> paper = game.samplePaper() },
+            Test(null, tr("Светлячки пишут «привет»", "Fireflies spell «hi»"), true) { _, _, _ -> hello++ },
+            Test(null, tr("Кошка показывает на луну", "The cat points at the moon"), true) { _, _, _ -> CatHint.asked = true; CatWish.now = true },
             Test(null, tr("Призрак", "A ghost"), true) { _, _, _ -> ghost++ },
             Test(null, tr("Ворон крадёт шапку у тыквы", "The raven steals a pumpkin's hat"), false) { _, _, s -> if (game.state.pumpkins.any { !it.popped }) { santa = true; steal++ } else s.say(needPumpkin()) },
             Test(null, tr("Карточка «Нравится Pumpky?»", "The «Enjoying Pumpky?» card"), false) { _, _, _ -> card = Card.SUPPORT },
@@ -97,6 +104,12 @@ object Pranks {
     var card by mutableStateOf<Card?>(null)
     /** Скриншот, который принёс ворон. */
     var shot by mutableStateOf<Postcard?>(null)
+    /** Предсказание из-под двери и газета, раскрытые на весь экран. */
+    var note by mutableStateOf<String?>(null)
+    var paper by mutableStateOf<Paper?>(null)
+    /** Светлячки здороваются; кошка показывает на луну: луна в это время мигает. */
+    var hello by mutableIntStateOf(0)
+    var moonHint by mutableStateOf(false)
 
     private fun needPumpkin() = tr("Сначала посади тыкву", "Plant a pumpkin first")
 }

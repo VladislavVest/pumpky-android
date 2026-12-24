@@ -24,4 +24,9 @@ class UpdaterTest {
         val body = "Шапка\n\n## ✨ Что нового\n- **Раз**: $long\n- Два\n\n## Что умеет\n- Три"
         assertEquals("• Раз: $long\n• Два", Updater.shortNotes(body))
     }
+
+    @Test fun `спойлеры в окно обновления не попадают`() {
+        assertEquals("• Шутки", Updater.shortNotes("## Что нового\n- Шутки\n\n<details>\n<summary>Спойлеры</summary>\n- Нажми на луну\n</details>"))
+        assertEquals("• Лес", Updater.shortNotes("Лес\n<details><summary>Спойлеры</summary>\nсекрет</details>"))
+    }
 }

@@ -61,9 +61,9 @@ class Courier(res: Resources) {
     fun catch(stage: Stage) {
         if (caught || at == null) return
         caught = true; fall = 0f; fallFrom = at!!; at = null
-        stage.sfx.caw(); stage.sfx.wings(); stage.achieve("crowbox_hello")
+        stage.sfx.caw(); stage.sfx.wings(); stage.achieve("crowbox_hello"); stage.bump("raven")
         // скриншот падает прямо к тебе и раскрывается
-        stage.after(750) { Pranks.shot = Postcards.next() }
+        stage.after(750) { Pranks.shot = Postcard.next() }
     }
 
     /** [own] — здесь его дом, прилетает без приглашения. */

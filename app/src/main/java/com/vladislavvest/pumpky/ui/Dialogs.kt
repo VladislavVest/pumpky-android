@@ -212,9 +212,11 @@ fun AlarmDialog(onClose: () -> Unit) {
         val at = s.alarmAt
         if (at != null) {
             Text(GameLogic.hms((at - game.now + 999).coerceAtLeast(0)), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"))
+            Unheard()
             DialogText(tr("Прозвенит в ", "Rings at ") + clockTime(System.currentTimeMillis() + at - game.now) + tr(". Экран можно погасить.", ". You can turn the screen off."))
             TwoButtons(tr("Сбросить", "Reset"), { game.stopAlarm() }, tr("Хорошо", "OK"), onClose)
         } else {
+            Unheard()
             DialogText(tr("Чайник, духовка, перерыв. Прозвенит, даже если экран погас.", "Kettle, oven, a break. It rings even with the screen off."))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 10, 15, 25, 45).forEach { x -> Chip("$x " + tr("мин", "min"), h == 0 && m == x) { h = 0; m = x } }
@@ -232,6 +234,44 @@ fun AlarmDialog(onClose: () -> Unit) {
             TwoButtons(tr("Закрыть", "Close"), onClose, tr("Запустить", "Start"), { game.startAlarm((h * 60 + m) * 60_000L); onClose() }, h + m > 0)
         }
     }
+}
+
+/** Сколько ждём второго нажатия на «Выход». */
+const val EXIT_MS = 3_000L
+
+/** Кнопка «Выход»: пока идёт время, спрашивает, что с ним делать, иначе просит нажать ещё раз ([hint]). */
+@Composable
+fun rememberExit(hint: () -> Unit): () -> Unit {
+    val app = PumpkyApp.instance
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var ask by remember { mutableStateOf(false) }
+    val first = remember { longArrayOf(-EXIT_MS) }
+    if (ask) ForestDialog({ ask = false }) {
+        DialogTitle(tr("Выйти?", "Exit?"))
+        DialogText(tr("Тыквы ещё в работе. Время может идти и без приложения, а можно поставить всё на паузу. Всё сохранится само.", "Pumpkins are still at work. Time can keep running without the app, or you can pause everything. It all saves itself."))
+        PrimaryButton(tr("Выйти, время пусть идёт", "Exit, keep the time running"), Modifier.fillMaxWidth()) { ask = false; app.exit(ctx) }
+        GhostButton(tr("Поставить всё на паузу и выйти", "Pause everything and exit"), Modifier.fillMaxWidth(), color = Pal.Gold) { ask = false; app.game.pauseEverywhere(); app.exit(ctx) }
+        GhostButton(tr("Остаться", "Stay"), Modifier.fillMaxWidth()) { ask = false }
+    }
+    return {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (app.game.world.anyRunning) ask = true
+        else if (t - first[0] < EXIT_MS) app.exit(ctx)
+        else { first[0] = t; hint() }
+    }
+}
+
+/** Уведомления запрещены: с погашенным экраном таймер промолчит, об этом надо сказать сразу. */
+@Composable
+private fun Unheard() {
+    val app = PumpkyApp.instance
+    // пока не спрашивали разрешение, предупреждать рано: спросим, когда таймер запустят
+    if (!app.prefs.askedNotify && android.os.Build.VERSION.SDK_INT >= 33 || com.vladislavvest.pumpky.notify.Notifier.allowed(app)) return
+    Text(
+        tr("🔔 Уведомления выключены, с погашенным экраном таймер промолчит. Нажми, чтобы включить", "🔔 Notifications are off, so the timer stays silent with the screen off. Tap to enable"),
+        Modifier.fillMaxWidth().clickable { app.sfx.click(); com.vladislavvest.pumpky.notify.Notifier.openSettings(app) }.padding(vertical = 4.dp),
+        style = MaterialTheme.typography.bodyMedium, color = Pal.Orange, textAlign = TextAlign.Center,
+    )
 }
 
 /** Итог, когда лопнула последняя тыква. */

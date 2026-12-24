@@ -52,15 +52,24 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
     )
 }
 
+/** Тесные места: крупный шрифт телефона здесь растёт, но не настолько, чтобы слова рвались посередине. */
+@Composable
+fun Snug(content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    if (d.fontScale <= SNUG) content()
+    else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, SNUG), content = content)
+}
+private const val SNUG = 1.06f
+
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier.then(if (enabled) Modifier.shadow(10.dp, shape, ambientColor = Pal.Orange, spotColor = Pal.Orange) else Modifier).clip(shape)
             .background(Brush.linearGradient(if (enabled) listOf(Color(0xFFFFB142), Color(0xFFFF793F)) else listOf(Color(0xFF4B5563), Color(0xFF374151))))
-            .clickable(enabled = enabled, onClick = click(onClick)).heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+            .clickable(enabled = enabled, onClick = click(onClick)).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.labelLarge, color = if (enabled) Color(0xFF16120E) else Pal.Muted, textAlign = TextAlign.Center) }
+    ) { Snug { Text(text, style = MaterialTheme.typography.labelLarge, color = if (enabled) Color(0xFF16120E) else Pal.Muted, textAlign = TextAlign.Center) } }
 }
 
 @Composable
@@ -70,7 +79,7 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, color: Color = Pal.
         modifier.clip(shape).background(Color(0x12FFFFFF)).border(1.dp, Color(0x2BFFFFFF), shape)
             .clickable(onClick = click(onClick)).heightIn(min = 46.dp).padding(horizontal = 9.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center) }
+    ) { Snug { Text(text, style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center) } }
 }
 
 /** Маленькая плашка-выбор. */
@@ -82,7 +91,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
             .border(1.dp, if (selected) Pal.Amber else Color(0x4094A3B8), shape)
             .clickable(onClick = click(onClick)).heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.labelMedium, color = if (selected) Pal.Gold else Pal.Soft, textAlign = TextAlign.Center) }
+    ) { Snug { Text(text, style = MaterialTheme.typography.labelMedium, color = if (selected) Pal.Gold else Pal.Soft, textAlign = TextAlign.Center) } }
 }
 
 @Composable

@@ -1,0 +1,71 @@
+package com.vladislavvest.pumpky.data
+
+import com.vladislavvest.pumpky.tr
+import kotlinx.serialization.Serializable
+
+/** Выпуск «Лесной газеты»: что случилось за неделю. [events] — что натворили в лесу, [notes] — заметки, выбранные при выпуске. */
+@Serializable
+data class Paper(
+    val no: Int,
+    /** Первый день недели (epochDay). */
+    val from: Long,
+    val popped: Int,
+    val ms: Long,
+    /** Самый урожайный день, null — все были пустыми. */
+    val best: Long? = null,
+    val events: Map<String, Int> = emptyMap(),
+    val notes: List<String> = emptyList(),
+) {
+    companion object {
+        /** Номер недели, понедельник — первый день. 1 января 1970 было четвергом. */
+        fun week(day: Long): Long = Math.floorDiv(day + 3, 7L)
+        fun monday(week: Long): Long = week * 7 - 3
+
+        /** Собрать выпуск за [week]. null — тыкв не было, писать не о чем. */
+        fun of(stats: Stats, week: Long, base: Map<String, Int>, no: Int, notes: () -> List<String>): Paper? {
+            val from = monday(week)
+            val days = stats.days.filterKeys { it in from..from + 6 }
+            val popped = days.values.sumOf { it.popped }
+            if (popped == 0) return null
+            return Paper(
+                no, from, popped, days.values.sumOf { it.ms }, days.filterValues { it.popped > 0 }.maxByOrNull { it.value.popped }?.key,
+                stats.counts.mapValues { (k, v) -> v - (base[k] ?: 0) }.filterValues { it > 0 }, notes(),
+            )
+        }
+
+        /** 1 тыква, 2 тыквы, 5 тыкв. */
+        fun plural(n: Int, one: String, few: String, many: String): String =
+            if (n % 100 in 11..14) many else when (n % 10) { 1 -> one; in 2..4 -> few; else -> many }
+
+        private fun times(n: Int) = tr("$n " + plural(n, "раз", "раза", "раз"), if (n == 1) "once" else "$n times")
+    }
+
+    val headline: String get() {
+        val n = popped
+        val ru = "$n " + plural(n, "тыква", "тыквы", "тыкв"); val en = "$n " + if (n == 1) "pumpkin" else "pumpkins"
+        return when ((no + n) % 4) {
+            0 -> tr("Итог недели: $ru! Семечки ищут до сих пор", "This week: $en! Seeds are still being found")
+            1 -> tr("Хлоп! В лесу закрыто дел: $n", "Pop! Tasks done in the forest: $n")
+            2 -> tr("На счету недели $ru. Белки аплодируют", "The week's score: $en. Squirrels applaud")
+            else -> tr("Лес шумит: $ru за неделю", "The forest is buzzing: $en in a week")
+        }
+    }
+
+    /** До трёх лесных новостей, самые громкие вперёд. */
+    val news: List<String> get() = events.entries.sortedByDescending { it.value }.mapNotNull { (k, n) -> story(k, n) }.take(3)
+        .ifEmpty { listOf(tr("Призраки требуют отпуск. Говорят, на этой неделе их никто не замечал.", "Ghosts demand a holiday. They say nobody noticed them this week.")) }
+
+    private fun story(key: String, n: Int): String? = when (key) {
+        "pet" -> tr("Кошку погладили ${times(n)}. Кошка считает, что мало.", "The cat was petted ${times(n)}. The cat says that's not enough.")
+        "bolt" -> tr("Молния сверкнула ${times(n)}. Луна просит предупреждать.", "Lightning struck ${times(n)}. The moon would like a warning.")
+        "hog" -> tr("Ёжик фыркнул ${times(n)}. И каждый раз по делу.", "The hedgehog snorted ${times(n)}. Each time for a reason.")
+        "door" -> tr("В избушку постучали ${times(n)}. Дверь держится молодцом.", "The hut's door was knocked on ${times(n)}. The door is holding up well.")
+        "witch" -> tr("Ведьма рассыпалась ${times(n)}. Метла подыскивает работу поспокойнее.", "The witch fell apart ${times(n)}. The broom is looking for a quieter job.")
+        "snowman" -> tr("Снеговик развалился ${times(n)}. Говорит, что так и задумано.", "The snowman collapsed ${times(n)}. He says it was the plan.")
+        "skull" -> tr("Скелет терял голову ${times(n)}. Нашлась столько же.", "The skeleton lost his head ${times(n)}. It was found just as often.")
+        "owl" -> tr("Сова дала советов: $n. Помогло ей самой.", "The owl gave advice ${times(n)}. It helped her a lot.")
+        "raven" -> tr("Ворона поймали ${times(n)}. Он утверждает, что поддавался.", "The raven was caught ${times(n)}. He claims he let it happen.")
+        "undo" -> tr("Тыквы возвращались на грядку ${times(n)}. Соскучились.", "Pumpkins came back to the patch ${times(n)}. They missed it.")
+        else -> null
+    }
+}

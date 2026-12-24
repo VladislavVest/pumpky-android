@@ -42,6 +42,7 @@ class PumpkyApp : Application() {
 
     /** «Выход»: приложение закрыто и убрано из недавних, музыка молчит. Запущенные таймеры помнят время сами. */
     fun exit(ctx: Context) {
+        game.saveNow()
         music.leave()
         var c: Context? = ctx
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext

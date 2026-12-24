@@ -85,6 +85,9 @@ private object CatSheet {
     const val HISS_PEAK = 51
 }
 
+/** Новичку, который не нашёл ни одного секрета, кошка один раз показывает на луну. */
+object CatHint { var asked = false }
+
 /** Просьбы коту со стороны: позвали по имени. */
 object CatWish {
     var now by mutableStateOf(false)
@@ -123,6 +126,8 @@ private val GOLD_FUR = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
     0f, 0f, 0f, 1f, 0f,
 )))
 
+private const val MOON_HINT = 7f
+
 /** Кадр и сколько секунд его держать. */
 private typealias Shot = Pair<Int, Float>
 
@@ -155,18 +160,18 @@ private object CatActs {
 
 /** Котик гуляет по низу экрана: идёт, останавливается, облизывается. Погладь — сядет и замурлычет. */
 @Composable
-fun GardenCat(modifier: Modifier = Modifier, startNow: Boolean = false) {
+fun GardenCat(zen: Boolean, modifier: Modifier = Modifier, startNow: Boolean = false) {
     var walking by remember { mutableStateOf(startNow) }
     var trips by remember { mutableIntStateOf(0) }
     LaunchedEffect(trips) {
         if (!walking) { delay(if (trips == 0) 6_000L + Random.nextLong(6_000) else 45_000L + Random.nextLong(45_000)); walking = true }
     }
     LaunchedEffect(CatWish.now) { if (CatWish.now) { CatWish.now = false; walking = true } }
-    if (walking) CatWalk(modifier, first = trips == 0) { walking = false; trips++ }
+    if (walking) CatWalk(zen, modifier, first = trips == 0) { walking = false; trips++ }
 }
 
 @Composable
-private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
+private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: () -> Unit) {
     val app = PumpkyApp.instance
     val ctx = LocalContext.current
     val density = LocalDensity.current.density
@@ -200,6 +205,10 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
         // охота: когда началась, когда побежала, прыгнула и села
         var h = -1f; var ran = -1f; var leapt = -1f; var sat = -1f
         var whimsy = whim
+        var shown = -1f
+        val teach = CatHint.asked || app.game.missesSecrets()
+        CatHint.asked = false
+        var taught = !teach
         try {
         while (screen == 0f || gone < screen + catW) withFrameNanos { n ->
             val dt = if (last == 0L) 0f else ((n - last) / 1e9f).coerceAtMost(0.1f)
@@ -216,6 +225,13 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
                 val x = if (left) screen - gone else gone - catW
                 val toLeft = x + catW / 2 > screen / 2
                 if (toLeft != left) { left = toLeft; gone = if (left) screen - x else x + catW }
+            }
+            if (!taught && CatHunt.ready && !CatHunt.on && gone > (screen + catW) * 0.5f) { taught = true; acts.clear(); shown = time; app.prefs.moonHint = true; Pranks.moonHint = true; app.sfx.purr() }
+            if (shown >= 0f) {
+                CatHunt.ready = false
+                pose = HuntSheet.SIT; wiggle = 0f
+                if (time - shown > MOON_HINT) { shown = -1f; pose = -1; Pranks.moonHint = false; stops.clear() }
+                return@withFrameNanos
             }
             if (h >= 0f) {
                 val s = time - h; val dir = if (left) -1f else 1f; val dp = density
@@ -272,7 +288,7 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
             }
             frame = acts.firstOrNull()?.first ?: ((gone / lap % 1f) * CatSheet.STEPS).toInt() % CatSheet.STEPS
         }
-        } finally { CatHunt.on = false; CatHunt.ready = false }
+        } finally { CatHunt.on = false; CatHunt.ready = false; Pranks.moonHint = false }
         onGone()
     }
 
@@ -317,6 +333,10 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
                 if (u in 0f..1f) Text("❤", Modifier.offset(((if (left) 18 else 84) + i * 9).dp, (-4 - 36 * u).dp), color = Color(0xFFFB7185).copy(alpha = if (u < 0.2f) u * 5 else 1f - (u - 0.2f) / 0.8f), fontSize = 15.sp)
             }
         }
+        if (Pranks.moonHint) Text(
+            if (zen) tr("Мяу! Потрогай луну. Лучше три раза", "Meow! Touch the moon. Three times is best") else tr("Мяу! Спрячь тыквы ёлочкой и потрогай луну", "Meow! Hide the pumpkins and touch the moon"), color = Pal.Gold, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp).clip(RoundedCornerShape(50)).background(Color(0xF00A0E18)).border(1.dp, Color(0x8CFFB142), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
+        )
         if (hint && time - petAt < 4.5f) {
             val shape = RoundedCornerShape(50)
             Text(

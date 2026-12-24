@@ -1,6 +1,5 @@
 package com.vladislavvest.pumpky.notify
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,14 +8,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.vladislavvest.pumpky.MainActivity
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
@@ -62,7 +60,12 @@ object Notifier {
     }
 
     fun allowed(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+
+    /** Настройки уведомлений Pumpky на телефоне. */
+    fun openSettings(ctx: Context) {
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
 
     private fun openApp(ctx: Context) = PendingIntent.getActivity(
         ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -188,6 +191,8 @@ class SignalReceiver : BroadcastReceiver() {
             PAUSE -> app.game.pauseEverywhere()
             RESUME -> { app.game.resumeAfterBreak(intent.getIntExtra(GLADE, 0).takeIf { app.game.world.has(it) } ?: app.game.world.current); Notifier.clearSignals(ctx) }
             QUIET -> Notifier.quietAlarm(ctx)
+            // телефон включили, перевели часы или обновили приложение: таймер надо завести заново
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> { app.game.tick(); app.game.changed() }
         }
     }
 

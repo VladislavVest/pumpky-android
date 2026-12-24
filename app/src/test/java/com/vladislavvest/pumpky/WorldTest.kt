@@ -62,6 +62,17 @@ class WorldTest {
         assertEquals(120, done.view().goalReached)
     }
 
+    @Test fun timerSurvivesReboot() {
+        val wall = 1_800_000_000_000L
+        val (w, _) = World(listOf(GameState(id = 1)), alarmAt = 40 * min).run { World.advance(this, 10 * min, wall - 10 * min, Rules()) }
+        // выключили за 30 минут до сигнала, включили через 20
+        assertEquals(5_000 + 10 * min, World.afterReboot(w, 5_000, 7, wall + 20 * min).alarmAt)
+        // чуть опоздали: звонит сразу, на полдня: уже незачем
+        assertEquals(5_000L, World.afterReboot(w, 5_000, 7, wall + 50 * min).alarmAt)
+        assertNull(World.afterReboot(w, 5_000, 7, wall + 720 * min).alarmAt)
+        assertNull(World.afterReboot(w, 5_000, 7).alarmAt)
+    }
+
     @Test fun longGoalSurvivesReboot() {
         val w = World(listOf(GameState(id = 1, goalMin = 600, goalByWork = true, goalSince = 0, pumpkins = listOf(run(1))), GameState(id = 2, pumpkins = listOf(run(1)))))
         val a = World.afterReboot(w.go(hour).first, 5_000, 7)

@@ -17,6 +17,14 @@ data class World(
     /** До какого момента всё посчитано. */
     val at: Long = 0,
     val boot: Int = 0,
+    /** Который был час в момент [at]: по нему таймер находит себя после перезагрузки телефона. 0 — не знаем. */
+    val wall: Long = 0,
+    /** Последний выпуск «Лесной газеты» и не прочитан ли он ещё. */
+    val paper: Paper? = null,
+    val paperFresh: Boolean = false,
+    /** Неделя, о которой пишем сейчас, и счётчики на её начало. */
+    val paperWeek: Long = 0,
+    val paperBase: Map<String, Int> = emptyMap(),
 ) {
     val anyRunning: Boolean get() = glades.any { it.anyRunning }
     fun has(id: Int): Boolean = glades.any { it.id == id }
@@ -33,6 +41,7 @@ data class World(
 
     companion object {
         const val MAX = 5
+        private const val LATE_MS = 3_600_000L
         private fun GameState.alone() = copy(stats = Stats(), alarmAt = null, alarmRang = false, at = 0, boot = 0)
 
         /** Поляна из первых версий, где она была одна. */
@@ -55,7 +64,7 @@ data class World(
                 w = w.put(GameLogic.happen(w.view(e.glade), e.at, e.signal, r))
                 out += e
             }
-            return accrue(w, now, wallOffset, r, zone) to out
+            return accrue(w, now, wallOffset, r, zone).copy(wall = now + wallOffset) to out
         }
 
         /** На каждой поляне своё время идёт полностью, а в общей статистике одни и те же минуты считаются один раз. */
@@ -68,8 +77,11 @@ data class World(
             )
         }
 
-        fun afterReboot(w: World, now: Long, boot: Int): World = w.copy(
-            glades = w.glades.map { GameLogic.afterReboot(w.view(it.id), now, boot).alone() }, alarmAt = null, at = now, boot = boot,
+        /** Тыквы встают на паузу, а таймер звонит в своё время, [wall] — который час сейчас. Опоздали немного — звонит сразу, сильно — уже незачем. */
+        fun afterReboot(w: World, now: Long, boot: Int, wall: Long = 0): World = w.copy(
+            glades = w.glades.map { GameLogic.afterReboot(w.view(it.id), now, boot).alone() },
+            alarmAt = w.alarmAt?.takeIf { w.wall > 0 && wall > 0 }?.let { it - w.at + w.wall - wall }?.takeIf { it > -LATE_MS }?.let { now + it.coerceAtLeast(0) },
+            at = now, boot = boot, wall = wall,
         )
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.FOREST_SCENE
 import com.vladislavvest.pumpky.data.HUT_SCENE
+import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.data.MILL_SCENE
 import com.vladislavvest.pumpky.data.RAVENS_SCENE
 import com.vladislavvest.pumpky.data.STAIRS_SCENE
@@ -44,6 +45,8 @@ fun smooth(x: Float): Float { val u = x.coerceIn(0f, 1f); return u * u * (3 - 2 
 interface Stage {
     val sfx: Sfx
     fun achieve(key: String)
+    /** Посчитать для достижений и газеты. */
+    fun bump(key: String)
     /** Короткая надпись внизу экрана. */
     fun say(text: String)
     fun after(ms: Long, f: () -> Unit)
@@ -135,17 +138,74 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
         drawOval(Color(0xFF120803).copy(alpha = a), Offset(c.x - r * 0.2f, c.y - h * 0.92f), Size(r * 0.4f, h * 1.84f))
     }
 
-    /** Реплика в облачке. [c] — середина облачка на экране. */
-    protected fun DrawScope.bubble(text: String, c: Offset, a: Float) {
+    // ---------- Кто-то говорит ----------
+
+    private class Speech(val text: String, val at: Float, val secs: Float, val under: ((Fit) -> Offset)?, val gold: Boolean, val place: (Fit) -> Offset)
+    private var speech: Speech? = null
+
+    /**
+     * Сказать [text] с секунды [at]. [place] — точка экрана, над которой висит облачко, [under] — под какой, если сверху тесно.
+     * [gold] — золотыми буквами. Возвращает, сколько секунд его читать.
+     */
+    protected fun speak(text: String, at: Float, under: ((Fit) -> Offset)? = null, gold: Boolean = false, place: (Fit) -> Offset): Float =
+        (Jokes.seconds(text) + if (gold) 3f else 0f).also { speech = Speech(text, at, it, under, gold, place) }
+
+    /** Облачко поверх карточек, чтобы шутку было видно. */
+    fun DrawScope.talk(f: Fit, t: Float) {
+        val s = speech ?: return
+        val u = t - s.at
+        if (u > s.secs || u < -10f) { speech = null; return }
+        if (u >= 0f) bubble(s.text, s.place(f), s.under?.invoke(f), smooth(u / 0.2f) * (1f - smooth((u - s.secs + 0.3f) / 0.3f)), if (s.gold) t else null)
+    }
+
+    /** [gold] — время для переливов золота, null — обычные буквы. Реплика в облачке, длинная переносится. [c] — середина нижней строки. */
+    private fun DrawScope.bubble(text: String, c: Offset, under: Offset?, a: Float, gold: Float?) {
         if (a < 0.01f) return
         letters.textSize = 13f * density; letters.color = android.graphics.Color.argb((255 * a).toInt(), 253, 224, 160)
-        val w = letters.measureText(text) + 22f * density; val h = 28f * density
+        val rows = wrap(text, min(250f * density, size.width - 44f * density))
+        val step = 17.5f * density
+        val w = rows.maxOf { letters.measureText(it) } + 26f * density; val h = step * rows.size + 11f * density
         val x = c.x.coerceIn(w / 2 + 6f * density, max(w / 2 + 6f * density, size.width - w / 2 - 6f * density))
-        val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
-        drawRoundRect(Color(0xFF0A0E18).copy(alpha = 0.90f * a), Offset(x - w / 2, c.y - h / 2), Size(w, h), r)
-        drawRoundRect(Color(0xFFFFB142).copy(alpha = 0.55f * a), Offset(x - w / 2, c.y - h / 2), Size(w, h), r, style = androidx.compose.ui.graphics.drawscope.Stroke(density))
-        drawIntoCanvas { it.nativeCanvas.drawText(text, x, c.y + 4.6f * density, letters) }
+        val high = c.y + 14f * density - h; val edge = 64f * density
+        val top = if (high >= edge) high else if (under != null) max(under.y + 10f * density, edge) else edge
+        val r = androidx.compose.ui.geometry.CornerRadius(min(h / 2, 15f * density))
+        if (gold != null) {
+            val glow = Offset(x, top + h / 2); val wide = w * 0.8f
+            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFFFFC93C).copy(alpha = (0.42f + 0.12f * kotlin.math.sin(gold * 3f)) * a), Color.Transparent), glow, wide), wide, glow)
+            // блик бежит по буквам
+            val run = x - w + 2.2f * w * ((gold * 0.4f) % 1f)
+            letters.shader = android.graphics.LinearGradient(run - w * 0.35f, top, run + w * 0.35f, top + h, intArrayOf(0xFFFFB300.toInt(), 0xFFFFF8D6.toInt(), 0xFFFFB300.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        }
+        drawRoundRect(Color(0xFF0A0E18).copy(alpha = 0.93f * a), Offset(x - w / 2, top), Size(w, h), r)
+        drawRoundRect((if (gold != null) Color(0xFFFFD54A) else Color(0xFFFFB142).copy(alpha = 0.55f)).let { it.copy(alpha = it.alpha * a) }, Offset(x - w / 2, top), Size(w, h), r, style = androidx.compose.ui.graphics.drawscope.Stroke(if (gold != null) 2f * density else density))
+        drawIntoCanvas { g -> rows.forEachIndexed { i, l -> g.nativeCanvas.drawText(l, x, top + step * i + 18.3f * density, letters) } }
+        letters.shader = null
     }
+
+    /** Разбить по словам так, чтобы строка была не шире [w] при нынешнем размере букв. */
+    protected fun wrap(text: String, w: Float): List<String> {
+        val out = mutableListOf("")
+        for (word in text.split(' ')) {
+            val longer = if (out.last().isEmpty()) word else out.last() + " " + word
+            if (out.last().isEmpty() || letters.measureText(longer) <= w) out[out.lastIndex] = longer else out += word
+        }
+        return out
+    }
+
+    // ---------- Сова ----------
+
+    /** Где сова садится: точка под лапами на экране, рост в пикселях картинки, null — сюда она не прилетает. */
+    protected open val perch: Perch? = null
+    private val owl by lazy { Owl(res) }
+
+    fun DrawScope.owl(f: Fit, t: Float, dt: Float, stage: Stage) { val p = perch ?: return; owl.run { draw(f, p, t, dt, stage) } }
+    fun wakeOwl(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+        val home = perch ?: return false
+        return owl.tap(p, home, minR, t, stage) { text, at -> speak(text, at, home::place) { f -> home.place(f) - Offset(0f, home.tall * 1.34f * f.k) } }
+    }
+    protected fun callOwl(t: Float, stage: Stage, reading: Boolean = false) = owl.come(t, stage, reading)
+    /** Согнали с места: возмущённо улетает. */
+    protected fun shooOwl(t: Float, stage: Stage) = owl.leave(t, stage, angry = true)
 
     protected val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER

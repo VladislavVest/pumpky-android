@@ -38,7 +38,7 @@ class Music(private val app: PumpkyApp) {
             when (change) {
                 AudioManager.AUDIOFOCUS_GAIN -> { interrupted = false; hasFocus = true; sync() }
                 AudioManager.AUDIOFOCUS_LOSS -> { interrupted = true; hasFocus = false; active = false; sync() }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { interrupted = true; sync() }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { interrupted = true; hasFocus = false; sync() } // вернулись в приложение посреди звонка: спросим заново
             }
         }.build()
 

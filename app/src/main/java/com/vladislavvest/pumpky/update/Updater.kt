@@ -165,7 +165,8 @@ class Updater(private val ctx: Context, private val scope: CoroutineScope) {
     companion object {
         /** Из описания релиза — весь раздел «Что нового», без разметки. Не обрезаем: в окне есть прокрутка. */
         fun shortNotes(body: String): String {
-            val lines = body.lines()
+            // спрятанный блок со спойлерами в окне не раскрыть
+            val lines = body.substringBefore("<details").lines()
             val start = lines.indexOfFirst { it.contains("Что нового") }
             val section = if (start >= 0) lines.drop(start + 1).takeWhile { l ->
                 !l.trimStart().startsWith("#") && !(l.trimStart().startsWith("**") && !l.trimStart().startsWith("-"))

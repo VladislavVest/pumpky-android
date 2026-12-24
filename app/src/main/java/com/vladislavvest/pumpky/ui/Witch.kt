@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Jokes
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -74,7 +75,8 @@ class Witch(private val res: Resources) {
         return Way(a.x + (b.x - a.x) * v, a.y + (b.y - a.y) * v + a.w * 0.045f * sin(t * 2.4f + bob), a.w + (b.w - a.w) * v)
     }
 
-    fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+    /** [say] — сказать текст с такой-то секунды над точкой экрана. */
+    fun tap(p: Offset, minR: Float, t: Float, stage: Stage, say: (String, Float, (Fit) -> Offset) -> Unit): Boolean {
         if (t - hitAt in 0f..GONE) return hypot(p.x - hitPlace.x, p.y - hitPlace.y) < hitW * 0.6f
         if (t - from !in 0f..seconds) return false
         val c = at(t)
@@ -82,7 +84,9 @@ class Witch(private val res: Resources) {
         hitAt = t; from = -100f
         hitPlace = Offset(c.x, c.y); hitW = max(c.w * 0.85f, minR * 4f)
         face = mocking.random(); glow = COLORS.random(); ash = crumbs(face!!.bmp)
-        stage.sfx.laugh()
+        stage.sfx.laugh(); stage.bump("witch")
+        val at = Offset(c.x, c.y - hitW * 0.5f)
+        say(Jokes.next(Jokes.Kind.WITCH), t + 0.7f) { it.toScreen(at.x, at.y) }
         stage.after((BURN * 1000).toLong()) { stage.sfx.ash() }
         return true
     }

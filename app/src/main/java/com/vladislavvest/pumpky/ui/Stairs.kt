@@ -16,9 +16,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.tr
 import kotlin.math.max
 import kotlin.math.min
@@ -93,6 +95,13 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
     private val bonesSoon = Chance(70f, 150f)
     // сквозняк
     private val draughtSoon = Chance(60f, 140f)
+    private var windAt = -100f
+    /** Кого задует этим порывом. */
+    private var windFor: Torch? = null
+    private var windLeaves = emptyList<Blown>()
+    /** Лист в порыве: когда вылетел из арки, куда и насколько близко пролетит. */
+    private class Blown(val i: Int, val go: Float, val dur: Float, val to: Offset, val bend: Float, val size: Float, val spin: Float)
+    override val perch = Perch(Offset(322f, 152f), 138f)
     private var clock = 0f
 
     override val tricks = listOf(
@@ -104,12 +113,13 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         Trick(tr("Паук спускается (нажми на него)", "A spider comes down (tap it)")) { t, _ -> weave(t) },
         Trick(tr("Скелет за валуном (нажми на него)", "A skeleton behind the boulder (tap it)")) { t, s -> rise(t, s) },
         Trick(tr("Цветной огонь (держи палец на факеле)", "Coloured fire (hold a finger on a torch)")) { t, s -> torches.forEachIndexed { i, o -> if (o.lit) o.hue = i % FLAMES.size + 1 }; s.sfx.ignite() },
-        Trick(tr("Сквозняк гасит факел", "A draught blows out a torch")) { t, s -> draught(t, s) },
+        Trick(tr("Ветер из арки гасит факел", "Wind from the arch blows out a torch")) { t, s -> draught(t, s) },
         Trick(tr("Гость с фонарём приходит и кланяется", "The lantern guest comes and bows")) { t, s ->
             if (seen > 0.05f || torches.none { it.lit }) return@Trick
             torches.forEach { it.lit = false; it.changed = t }; darkAt = t - 1.6f; bowed = false; climb = 0; s.sfx.putOut()
             s.after(3_500) { bow(t + 3.5f, s) }
         },
+        Trick(tr("Сова на ветке (разбуди её)", "The owl on the branch (wake her)")) { t, s -> callOwl(t, s) },
     )
 
     /** Ступенька загорается и звучит. Чем выше, тем выше нота. */
@@ -151,13 +161,62 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
     /** Пока держит голову в руках, не прячется. */
     private fun bonesEnd() = if (headAt > 0f) headAt - bonesAt + HEAD + 1.6f else BONES
 
-    /** Один факел задуло. Через несколько секунд разгорится сам. */
-    private fun draught(t: Float, stage: Stage?) {
-        if (torches.any { !it.lit } || t - portalAt in 0f..PORTAL) return
-        val o = torches.random()
-        o.lit = false; o.changed = t; o.relight = t + 7f + Random.nextFloat() * 3f
-        stage?.run { sfx.gust(0.3f); sfx.putOut() }
+    /** Из арки вырывается ветер с листьями и туманом, пламя клонится, и один факел гаснет. Через несколько секунд разгорится сам. */
+    private fun draught(t: Float, stage: Stage) {
+        if (t - windAt in 0f..WIND || torches.any { !it.lit } || t - portalAt in 0f..PORTAL) return
+        windAt = t; windFor = torches.random()
+        windLeaves = List(20) { i ->
+            val a = 0.25f + 2.64f * ((i * 0.618f) % 1f)
+            Blown(i, Random.nextFloat() * 1.5f, 1.2f + Random.nextFloat() * 0.9f, Offset(509f + 900f * kotlin.math.cos(a), 560f + 1250f * sin(a) * (0.55f + 0.45f * Random.nextFloat())), (Random.nextFloat() - 0.5f) * 260f, 34f + 44f * Random.nextFloat(), (if (Random.nextBoolean()) 1f else -1f) * (200f + 400f * Random.nextFloat()))
+        }
+        stage.sfx.gust(0.9f); stage.after(500) { stage.sfx.whisper() }; stage.after(900) { stage.sfx.gust(0.5f) }
     }
+
+    /** С какой силой дует у точки [p]: порыв доходит до дальних факелов чуть позже. */
+    private fun wind(p: Offset, t: Float): Float {
+        val s = t - windAt - (p - Offset(509f, 500f)).getDistance() / 1700f
+        return if (s !in 0f..WIND) 0f else smooth(s / 0.3f) * (1f - smooth((s - 1.5f) / 1.1f)) * (0.85f + 0.15f * sin(t * 17f))
+    }
+
+    private fun DrawScope.blast(f: Fit, t: Float) {
+        val s = t - windAt
+        if (s !in 0f..WIND + 0.6f) return
+        // туман валит из арки и расползается вниз по ступеням
+        repeat(16) { i ->
+            val u = (s - i * 0.12f) / 1.7f
+            if (u !in 0f..1f) return@repeat
+            val side = sin(i * 2.4f); val v = 1f - (1f - u) * (1f - u)
+            puff(f.toScreen(509f + side * (45f + 380f * v), 500f + 60f * sin(i * 1.7f) + (330f + 240f * ((i * 0.37f) % 1f)) * v), (55f + 190f * v) * f.k, i * 53f + 90f * u, 0.42f * smooth(u / 0.12f) * (1f - smooth((u - 0.25f) / 0.75f)), HAZE)
+        }
+        // струи ветра
+        repeat(9) { i ->
+            val u = (s - 0.05f - i * 0.17f) / 0.75f
+            if (u !in 0f..1f) return@repeat
+            val a = 0.35f + 2.44f * ((i * 0.618f) % 1f)
+            fun at(v: Float) = f.toScreen(509f + 700f * v * kotlin.math.cos(a) + 24f * sin(v * 7f + i), 500f + 900f * v * sin(a) * 0.8f + 14f * sin(v * 9f + i))
+            val way = Path(); val from = (u - 0.28f).coerceAtLeast(0f)
+            for (n in 0..10) at(from + (u - from) * n / 10f).let { if (n == 0) way.moveTo(it.x, it.y) else way.lineTo(it.x, it.y) }
+            drawPath(way, Color(0xFFDDEBFF).copy(alpha = 0.20f * smooth(u / 0.2f) * (1f - smooth((u - 0.5f) / 0.5f))), style = Stroke(3.2f * f.k * (0.6f + u), cap = StrokeCap.Round))
+        }
+        for (l in windLeaves) {
+            val u = (s - l.go) / l.dur
+            if (u !in 0f..1f) continue
+            val v = u * u * (1.5f - 0.5f * u)
+            val c = f.toScreen(509f + (l.to.x - 509f) * v + l.bend * sin(u * 3.14f), 480f + (l.to.y - 480f) * v + 18f * sin(u * 11f + l.i))
+            translate(c.x, c.y) { rotate(l.i * 40f + l.spin * u, Offset.Zero) { scale(0.4f + 0.6f * kotlin.math.abs(sin(u * 9f + l.i)), 1f, Offset.Zero) { leafPicture(l.i, l.size * (0.35f + 1.5f * v) * f.k, smooth(u / 0.08f) * (1f - smooth((u - 0.9f) / 0.1f))) } } }
+        }
+    }
+
+    override fun DrawScope.front(f: Fit, t: Float, stage: Stage) {
+        if (draughtSoon.due((t - frontLast).coerceIn(0f, 0.1f))) draught(t, stage)
+        frontLast = t
+        val o = windFor
+        if (o != null && t - windAt > 1.15f) {
+            windFor = null
+            if (o.lit) { o.lit = false; o.changed = t; o.relight = t + 7f + Random.nextFloat() * 3f; stage.sfx.putOut() }
+        }
+    }
+    private var frontLast = 0f
 
     private fun open(t: Float, stage: Stage) {
         if (t - portalAt in 0f..PORTAL) return
@@ -218,7 +277,7 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         }
         if (seen > 0.6f && p.x in 440f..610f && p.y in 470f..650f) { bow(t, stage); return Hit.DONE }
         if (t - bonesAt in 0f..bonesEnd() && p.x in 60f..400f && p.y in 880f..1170f) {
-            if (t - bonesAt > 0.8f && headAt < 0f) { headAt = t; stage.sfx.bones(); stage.after(2_600) { stage.sfx.bones() }; stage.after(5_700) { stage.sfx.knock() } }
+            if (t - bonesAt > 0.8f && headAt < 0f) { headAt = t; stage.bump("skull"); speak(Jokes.next(Jokes.Kind.SKELETON), t + 1.7f) { it.toScreen(232f, 850f) }; stage.sfx.bones(); stage.after(2_600) { stage.sfx.bones() }; stage.after(5_700) { stage.sfx.knock() } }
             return Hit.DONE
         }
         // у факела ловим и пламя, и чашу
@@ -249,7 +308,6 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
     override fun DrawScope.draw(f: Fit, t: Float, dt: Float) {
         place(image, f, 0f, 0f)
         clock = t
-        if (draughtSoon.due(dt)) draught(t, null)
         for (o in torches) {
             if (o.relight in 0f..t) { o.relight = -1f; o.lit = true; o.changed = t }
             o.tinted += ((if (o.hue > 0) 1f else 0f) - o.tinted) * min(1f, dt * 5f)
@@ -275,6 +333,7 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         skeleton(f, t)
         flight(f, t)
         dangle(f, t)
+        blast(f, t)
         if (rollSoon.due(dt)) roll(t, null)
         if (t - rollAt in 0f..ROLL) {
             val (c, w, turn) = rolling(t)
@@ -361,11 +420,13 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
             if (o.tinted > 0.02f) drawCircle(Brush.radialGradient(listOf(cold.copy(alpha = 0.42f * live * o.tinted), cold.copy(alpha = 0.13f * live * o.tinted), Color.Transparent), c, r * 1.35f), r * 1.35f, c)
             // волны бегут по огню снизу вверх: у чаши он держится, кончик пляшет
             val tall = live * (0.94f + 0.16f * sin(t * 6.1f + o.phase) * sin(t * 2.3f + o.phase * 2))
+            // ветер из арки прижимает пламя в сторону от неё
+            val blow = wind(o.at, t); val lean = 1.25f * blow * (if (o.at.x > 509f) 1f else -1f)
             mesh(o.flame, f, min(1f, live * 1.6f), if (o.hue > 0) DYES[o.hue - 1] else null) { i ->
                 val h = ((o.bottom - py[i]) / o.high).coerceIn(0f, 1f)
                 val loose = h.pow(1.25f)
-                dx = o.w * loose * (0.17f * sin(t * 7.4f - h * 5.5f + o.phase) + 0.08f * sin(t * 13.1f - h * 11f + o.phase * 3))
-                dy = h * o.high * (1f - tall) + o.high * loose * 0.05f * sin(t * 11f + px[i] * 0.2f)
+                dx = o.w * loose * (lean + 0.17f * sin(t * 7.4f - h * 5.5f + o.phase) + 0.08f * sin(t * 13.1f - h * 11f + o.phase * 3))
+                dy = h * o.high * (1f - tall + 0.38f * blow) + o.high * loose * 0.05f * sin(t * 11f + px[i] * 0.2f)
             }
             repeat(5) { i -> // искры
                 val u = (t * (0.45f + 0.09f * i) + i * 0.37f + o.phase) % 1f
@@ -501,6 +562,8 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
 
     private companion object {
         const val PORTAL = 14f
+        const val WIND = 2.7f
+        val HAZE = androidx.compose.ui.graphics.ColorFilter.tint(Color(0xFFBFD0EA))
         const val BATS = 5f
         const val SPIDER = 14f
         const val WEB_X = 620f

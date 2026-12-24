@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.tr
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -66,6 +67,8 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
     private class Ball(val at: Float, val from: Offset, val to: Offset, val size: Float, val secs: Float, val arc: Float, val curve: Float, val spin: Float, val splat: List<Spot>)
     private var balls = emptyList<Ball>()
     private var signAt = -100f
+    private var signText = listOf("", "")
+    override val perch = Perch(Offset(292f, 316f), 150f, reads = true)
     private var smokeAt = -100f
     private var crumbled = -100f
     private val signSoon = Chance(80f, 170f)
@@ -82,9 +85,10 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
         Trick(tr("Снеговик ближе (жми ↻, потом на него)", "The snowman comes closer (tap ↻, then him)")) { _, s -> snow = snow % SNOWMEN.size + 1; crumbled = -100f; s.sfx.snow(0.5f) },
         Trick(tr("Снежок в экран", "Snowball at the screen")) { t, s -> snowball(Offset(330f + 280f * kotlin.random.Random.nextFloat(), 1450f), t, s) },
         Trick(tr("Дым из трубы пустого дома", "Smoke from the empty house")) { t, _ -> if (t - smokeAt !in 0f..20f) smokeAt = t },
-        Trick(tr("Надпись «Уходи»", "The sign says «Go away»")) { t, s -> sign(t, s) },
+        Trick(tr("Табличка на заборе", "The sign on the fence")) { t, s -> sign(t, s) },
         Trick(tr("Порыв ветра", "A gust of wind")) { t, s -> blow(t, s) },
         Trick(tr("Следы идут к тебе", "Footprints come to you")) { t, s -> walk(t, s) },
+        Trick(tr("Сова с газетой (отвлеки её)", "The owl with a newspaper (distract her)")) { t, s -> callOwl(t, s, reading = true) },
     )
 
     private fun tear(t: Float, stage: Stage) {
@@ -126,7 +130,7 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
 
     private fun sign(t: Float, stage: Stage?) {
         if (t - signAt in 0f..SIGN) return
-        signAt = t
+        signAt = t; signText = Jokes.next(Jokes.Kind.SIGN).split(" | ").let { listOf(it.first(), it.last()) }
         stage?.run { sfx.knock(); after(5_200) { sfx.knock() } }
     }
 
@@ -152,7 +156,7 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
         if (p.x in 575f..880f && p.y in 385f..745f) { spin = min(3.4f, spin + 1.7f); sfx.creak(); if (shoves.hit(t)) tear(t, stage); return Hit.DONE }
         if (p.x in 180f..345f && p.y in 445f..840f) { blow(t, stage); return Hit.DONE }
         SNOWMEN.getOrNull(snow - 1)?.let { m ->
-            if (crumbled < 0f && kotlin.math.abs(p.x - m.x) < m.w * 0.36f && p.y in m.y - m.w * 0.95f..m.y) { crumbled = t; stage.sfx.creak(); stage.after(850) { stage.sfx.thud() }; stage.after(1_350) { stage.sfx.snow(1f) }; return Hit.DONE }
+            if (crumbled < 0f && kotlin.math.abs(p.x - m.x) < m.w * 0.36f && p.y in m.y - m.w * 0.95f..m.y) { crumbled = t; stage.bump("snowman"); speak(Jokes.next(Jokes.Kind.SNOWMAN), t + 2.3f) { it.toScreen(m.x, m.y - m.w * 0.58f) }; stage.sfx.creak(); stage.after(850) { stage.sfx.thud() }; stage.after(1_350) { stage.sfx.snow(1f) }; return Hit.DONE }
         }
         if (p.x in 600f..860f && p.y in 810f..1000f) { sign(t, stage); return Hit.DONE }
         val onSnow = p.y > 1010f && p.x > 300f + max(0f, 1330f - p.y) * 0.45f && p.x < 740f - max(0f, p.y - 1420f) * 0.8f
@@ -305,7 +309,13 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
         if (s !in 0f..SIGN) return
         val a = smooth(s / 0.5f) * (1f - smooth((s - SIGN + 0.6f) / 0.6f))
         val flip = if (s in 5f..5.5f) kotlin.math.abs(cos((s - 5f) / 0.5f * Math.PI.toFloat())) else 1f
-        val c = f.toScreen(728f, 915f); val w = 172f * f.k; val h = 62f * f.k * flip.coerceAtLeast(0.05f)
+        val c = f.toScreen(728f, 915f); val w = 196f * f.k
+        // крупно, если влезает в строку, иначе мельче и в две
+        val text = signText[if (s < 5.25f) 0 else 1]
+        var big = 41f
+        var rows: List<String>
+        while (true) { letters.textSize = big * f.k; rows = wrap(text, w * 0.90f); if (rows.size <= (if (big > 31f) 1 else 2) && rows.all { letters.measureText(it) <= w * 0.92f } || big < 19f) break; big -= 1.5f }
+        val h = (if (rows.size > 1) 26f + big * 1.12f * rows.size else 62f) * f.k * flip.coerceAtLeast(0.05f)
         rotate(-7f + 1.5f * sin(t * 1.7f), c) {
             val o = Offset(c.x - w / 2, c.y - h / 2)
             drawRoundRect(Color(0xFF0B0908).copy(alpha = 0.6f * a), Offset(o.x + 4f * f.k, o.y + 6f * f.k), Size(w, h), androidx.compose.ui.geometry.CornerRadius(6f * f.k))
@@ -313,8 +323,8 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
             repeat(4) { i -> drawLine(Color(0xFF2B211A).copy(alpha = 0.7f * a), Offset(o.x + 8f * f.k, o.y + h * (0.2f + 0.2f * i)), Offset(o.x + w - (8f + 13f * (i % 3)) * f.k, o.y + h * (0.22f + 0.19f * i)), 1.4f * f.k) }
             drawLine(Color(0xFFDCE3F2).copy(alpha = 0.85f * a), Offset(o.x + 4f * f.k, o.y), Offset(o.x + w - 4f * f.k, o.y), 5f * f.k, androidx.compose.ui.graphics.StrokeCap.Round)
             if (flip > 0.5f) {
-                letters.textSize = 41f * f.k; letters.color = android.graphics.Color.argb((255 * a).toInt(), 246, 226, 190)
-                drawIntoCanvas { it.nativeCanvas.drawText(if (s < 5.25f) tr("УХОДИ", "GO AWAY") else tr("шучу :)", "kidding :)"), c.x, c.y + 14f * f.k, letters) }
+                letters.color = android.graphics.Color.argb((255 * a).toInt(), 246, 226, 190)
+                drawIntoCanvas { g -> rows.forEachIndexed { i, l -> g.nativeCanvas.drawText(l, c.x, c.y + (big * 0.34f + big * 1.12f * (i - (rows.size - 1) / 2f)) * f.k, letters) } }
             }
         }
     }

@@ -194,6 +194,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
         object : Stage {
             override val sfx get() = app.sfx
             override fun achieve(key: String) = app.game.achieve(key)
+            override fun bump(key: String) = app.game.bump(key)
             override fun say(text: String) = app.game.say(text)
             override fun after(ms: Long, f: () -> Unit) { scope.launch { delay(ms); f() } }
         }
@@ -217,6 +218,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     var ghost by remember { mutableStateOf<Ghost?>(null) }
     var whirlAt by remember { mutableFloatStateOf(-100f) }
     var tollAt by remember { mutableFloatStateOf(-1000f) }
+    // лес давно не трогали: светлячки складываются в слово, один раз до следующего касания
+    val quiet = remember { floatArrayOf(clock()) }
+    var swarm by remember { mutableStateOf<Swarm?>(null) }
+    fun greet() { if (swarm == null) { swarm = Swarm(clock()); app.sfx.firefly() } }
     // пока один призрак здесь, второго не зовём
     fun callGhost() { if (ghost == null) ghost = Ghost.next(app.resources, app.game.world.stats.ghosts).also { g -> app.game.metGhost(g.met.map { it.name }) } }
 
@@ -227,6 +232,17 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
         LaunchedEffect(Pranks.midnight) { if (Pranks.midnight != calls.third && clock() - tollAt !in 0f..BELLS * BELL_GAP) { tollAt = clock(); repeat(BELLS) { app.sfx.bell(); delay((BELL_GAP * 1000).toLong()) } } }
         val ghosts = remember { Pranks.ghost }
         LaunchedEffect(Pranks.ghost) { if (Pranks.ghost != ghosts) callGhost() }
+        val hellos = remember { Pranks.hello }
+        LaunchedEffect(Pranks.hello) { if (Pranks.hello != hellos) greet() }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { quiet[0] = clock(); onPauseOrDispose { } }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(1_000)
+                val t = clock()
+                if (swarm?.over(t) == true) swarm = null
+                if (quiet[0] >= 0f && t - quiet[0] > QUIET) { quiet[0] = -1f; greet() }
+            }
+        }
         ShakeListener { Pranks.shaken++ }
         MidnightWatch()
         LaunchedEffect(test, Pranks.again) { if (test != null) { delay(900); test.run(living, clock(), stage) } }
@@ -286,10 +302,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
             // провели пальцем по лесу; список карточек свои движения забирает себе
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                living?.touchedAt = clock()
+                living?.touchedAt = clock(); quiet[0] = clock()
                 if (!down.isConsumed && living != null) {
                     val f = living.fit(Size(size.width.toFloat(), size.height.toFloat()))
-                    if (living.grab(f.toImage(down.position), 26.dp2px(density) / f.k, clock(), stage)) { down.consume(); return@awaitEachGesture }
+                    if (f.toImage(down.position).let { p -> living.grab(p, 26.dp2px(density) / f.k, clock(), stage) || living.wakeOwl(p, 26.dp2px(density) / f.k, clock(), stage) }) { down.consume(); return@awaitEachGesture }
                 }
                 var to = down.position
                 var moved = false
@@ -309,9 +325,9 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
         if (living == null) Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Canvas(Modifier.fillMaxSize()) {
             val t = clock()
-            living?.run { draw(fit(size), t, (t - livingLast).coerceIn(0f, 0.1f)) }
+            living?.run { val f = fit(size); val dt = (t - livingLast).coerceIn(0f, 0.1f); draw(f, t, dt); if (front) owl(f, t, dt, stage) }
             livingLast = t
-            if (own == null) { moonGlow(t, living, toll(t - tollAt)); mist(t) }
+            if (own == null) { moonGlow(t, living, if (Pranks.moonHint) 0.5f + 0.5f * sin(t * 4f) else toll(t - tollAt)); mist(t) }
             bolt?.run { drawBolt(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) }
             snow.forEach { if (!it.near || !front) flake(it, t) }
             leaves.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, LEAF_COLORS) }
@@ -335,6 +351,8 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 living?.run { front(fit(size), t, stage) }
                 courier.run { draw(t, stage, living?.ravenHome == true, (living?.fit(size) ?: Fit(size, IMG_W, IMG_H)).k) }
                 whirl(t - whirlAt)
+                living?.run { talk(fit(size), t) }
+                swarm?.run { draw(t) }
             }
             if (CatHunt.on) { if (flies.none { it.prey }) (flies.minByOrNull { (it.pos - CatHunt.at).getDistance() } ?: lure.also { it.pos = Offset(size.width * 0.5f, size.height * 0.4f) }).run { prey = true; theme = 0; app.sfx.firefly() } }
             flies.forEach { fly(it, t, dt) }
@@ -356,6 +374,9 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
         if (bolt != null) Canvas(Modifier.fillMaxSize()) { val t = clock(); bolt?.run { drawFlash(t) } }
     }
 }
+
+/** Столько секунд лес не трогали, чтобы светлячки поздоровались. */
+private const val QUIET = 600f
 
 /** Место для пальца вокруг летящего ворона. */
 private val FLYER = 200.dp

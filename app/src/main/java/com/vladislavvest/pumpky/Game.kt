@@ -15,6 +15,8 @@ import com.vladislavvest.pumpky.data.Support
 import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.GameState
+import com.vladislavvest.pumpky.data.Jokes
+import com.vladislavvest.pumpky.data.Paper
 import com.vladislavvest.pumpky.data.Pumpkin
 import com.vladislavvest.pumpky.data.SKINS
 import com.vladislavvest.pumpky.data.OWN_SCENE
@@ -84,7 +86,7 @@ class Game(private val app: PumpkyApp) {
             // до полян всё лежало в «state»: это теперь первая поляна
             ?: sp.getString("state", null)?.let { runCatching { World.of(json.decodeFromString<GameState>(it).copy(scene = if (prefs.ownBg) OWN_SCENE else "")) }.getOrNull() }
             ?: World(at = t, boot = boot)
-        world = if (loaded.boot != boot || loaded.at > t) World.afterReboot(loaded, t, boot) else loaded
+        world = if (loaded.boot != boot || loaded.at > t) World.afterReboot(loaded, t, boot, System.currentTimeMillis()) else loaded
     }
 
     /** Вызывается один раз, когда приложение полностью собрано. */
@@ -151,6 +153,12 @@ class Game(private val app: PumpkyApp) {
         sp.edit().putString("world", json.encodeToString(world)).apply()
     }
 
+    /** Записать всё на диск и дождаться записи: приложение сейчас закроют. */
+    fun saveNow() {
+        tick(); save()
+        sp.edit().commit(); prefs.flush(); Jokes.flush()
+    }
+
     /** После каждого изменения: сохранить, перезавести сигнал, обновить уведомление и музыку. */
     fun changed() {
         review()
@@ -168,7 +176,7 @@ class Game(private val app: PumpkyApp) {
 
     fun onForeground(v: Boolean) {
         tick()
-        if (v) { Notifier.clearSignals(app); app.music.onForeground(); award(Feats.onVisit(LocalDate.now(), System.currentTimeMillis())) }
+        if (v) { Notifier.clearSignals(app); app.music.onForeground(); award(Feats.onVisit(LocalDate.now(), System.currentTimeMillis())); publish() }
         changed()
     }
 
@@ -452,6 +460,33 @@ class Game(private val app: PumpkyApp) {
         review(); save()
     }
 
+    // ---------- Лесная газета ----------
+
+    /** Неделя кончилась: если были тыквы, выходит выпуск про неё. */
+    private fun publish() {
+        val week = Paper.week(today())
+        val w = world
+        if (week == w.paperWeek) return
+        val p = if (w.paperWeek in 1 until week) Paper.of(w.stats, w.paperWeek, w.paperBase, (w.paper?.no ?: 0) + 1, ::paperNotes) else null
+        world = w.copy(paper = p ?: w.paper, paperFresh = p != null || w.paperFresh, paperWeek = week, paperBase = w.stats.counts)
+    }
+
+    /** Три заметки из разных рубрик. */
+    private fun paperNotes(): List<String> {
+        val out = mutableListOf<String>()
+        repeat(3) { out += Jokes.next(Jokes.Kind.PAPER) { n -> out.none { it.substringBefore('.') == n.substringBefore('.') } } }
+        return out
+    }
+
+    fun paperRead() { if (world.paperFresh) { world = world.copy(paperFresh = false); save() } }
+
+    /** Для проверки: выпуск про текущую неделю, будто она уже кончилась. */
+    fun samplePaper(): Paper = Paper.of(world.stats, Paper.week(today()), world.paperBase, (world.paper?.no ?: 0) + 1, ::paperNotes)
+        ?: Paper(1, Paper.monday(Paper.week(today())), 23, 5 * 3_600_000L, today(), mapOf("hog" to 6, "pet" to 14, "raven" to 2), paperNotes())
+
+    /** Человек здесь не первый день, а в лесу ещё ни одного секрета не нашёл. */
+    fun missesSecrets(): Boolean = !prefs.moonHint && prefs.firstDay > 0 && today() - prefs.firstDay >= 2 && world.stats.ghosts.isEmpty() && Feats.EGGS.none { it in world.stats.achieved }
+
     fun metGhost(names: List<String>) {
         world = world.copy(stats = world.stats.copy(ghosts = world.stats.ghosts + names))
         achieve("ghost")
@@ -463,7 +498,11 @@ class Game(private val app: PumpkyApp) {
     fun newsText(key: String): String = if (key == Feats.GOLD_CAT) tr("🐈 Все достижения открыты! Золотой кот теперь твой", "🐈 All achievements unlocked! The golden cat is yours")
     else "🏆 " + tr("Достижение: ", "Achievement: ") + achievementText(key).first
 
-    fun clearStats() = edit { it.copy(stats = com.vladislavvest.pumpky.data.Stats()) }
+    fun clearStats() {
+        // газета считает от начала недели: ей тоже с нуля
+        world = world.copy(paperBase = emptyMap())
+        edit { it.copy(stats = com.vladislavvest.pumpky.data.Stats()) }
+    }
 
     fun titleOf(s: GameState, p: Pumpkin): String =
         p.title.ifBlank { tr("Задача ", "Task ") + "#" + (s.pumpkins.indexOfFirst { it.id == p.id } + 1) }
@@ -503,6 +542,7 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "new_year" -> tr("Под бой курантов", "At the stroke of midnight") to tr("Лопни тыкву в новогоднюю ночь", "Pop a pumpkin on New Year's night")
     "birthday" -> tr("С днём рождения, Pumpky", "Happy birthday, Pumpky") to tr("Загляни в лес 24 декабря", "Visit the forest on December 24")
     "cat_ghost" -> tr("Не на ту напал", "Wrong cat") to tr("Кошка прогнала призрака", "The cat chased a ghost away")
+    "joke667" -> tr("667-я", "Number 667") to tr("Услышь самую редкую шутку избушки", "Hear the hut's rarest joke")
     "idle" -> tr("Бездельник", "Idler") to tr("10 минут смотреть на лес без дел", "Watch the forest for 10 minutes doing nothing")
     "undo10" -> tr("Передумал", "Changed my mind") to tr("10 раз нажать «Вернуть»", "Tap Undo 10 times")
     "oops" -> tr("Ой", "Oops") to tr("Удалить тыкву сразу после посадки", "Remove a pumpkin right after planting it")
@@ -510,6 +550,28 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "black_cat" -> tr("Чёрная кошка", "Black cat") to tr("Кошка прошла в пятницу 13-го", "The cat walked by on Friday the 13th")
     "full_moon" -> tr("Полнолуние", "Full moon") to tr("Зайти в лес в настоящее полнолуние", "Visit the forest under a real full moon")
     else -> tr("Кто здесь?", "Who's there?") to tr("Найди пасхалку", "Find the easter egg")
+}
+
+/** Намёк на секрет, который ещё не найден. */
+fun owlHint(key: String): String = when (key) {
+    "ghost" -> tr("луна любит, когда её трогают три раза подряд", "the moon likes to be touched three times in a row")
+    "cat_ghost" -> tr("кошка не боится призраков. Пусть встретятся", "the cat isn't afraid of ghosts. Let them meet")
+    "hut_eyes" -> tr("говорят, в избушке кто-то дома, когда гаснет свет", "they say someone is home in the hut when the light goes out")
+    "hut_dance" -> tr("избушке щекотно, если постучать не один раз", "the hut gets ticklish if you knock more than once")
+    "stairs_guest" -> tr("на лестнице кто-то ждёт полной темноты", "someone on the stairs is waiting for full darkness")
+    "ravens_fly" -> tr("вороны сидят смирно, пока их не потревожишь", "the ravens sit still until you disturb them")
+    "ravens_gaze" -> tr("под деревом с воронами кто-то дремлет. Позови его, и не один раз", "someone dozes under the ravens' tree. Call him more than once")
+    "crowbox_hello" -> tr("ворон таскает чужие скриншоты. Поймай его", "a raven steals screenshots. Catch it")
+    "mill_shadow" -> tr("мельница пустая, а окно горит. Загляни", "the mill is empty, yet its window glows. Take a peek")
+    "mill_steps" -> tr("на снегу у мельницы чьи-то следы. Потопчись рядом", "there are footprints in the snow by the mill. Stomp around")
+    "joke667" -> tr("избушка знает одну золотую шутку. Почти никто её не слышал", "the hut knows one golden joke. Hardly anyone has heard it")
+    "idle" -> tr("лес любит, когда на него просто смотрят. Долго", "the forest likes just being watched. For a long time")
+    "undo10" -> tr("передумать можно. Даже десять раз", "you may change your mind. Even ten times")
+    "oops" -> tr("посади тыкву и сразу пожалей об этом", "plant a pumpkin and regret it right away")
+    "owl3" -> tr("в три часа ночи не спят только совы. И ты?", "at three in the morning only owls are awake. And you?")
+    "black_cat" -> tr("тринадцатое число иногда бывает пятницей", "the thirteenth is sometimes a Friday")
+    "full_moon" -> tr("луна в небе и луна в лесу иногда совпадают", "the moon in the sky and the moon in the forest sometimes match")
+    else -> tr("трогай всё, что блестит", "touch everything that shines")
 }
 
 /** «60 мин» или, для долгой цели, «40 ч». */

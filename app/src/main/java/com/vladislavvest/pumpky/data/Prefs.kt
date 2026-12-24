@@ -96,6 +96,13 @@ class Prefs(ctx: Context) {
     /** Сколько шагов к тебе сделал снеговик у мельницы. */
     var snowman by int("snowman", 0, false)
 
+    /** Записка под дверью избушки: день и сколько раз стучали, в какой день уже взяли. */
+    var knockDay by long("knockDay", 0L)
+    var knocks by int("knocks", 0, false)
+    var noteDay by long("noteDay", 0L)
+    /** Кошка уже показывала новичку на луну. */
+    var moonHint by bool("moonHint", false, false)
+
     /** Уже познакомились, уже спрашивали про батарею, что ответили на «Понравилось?» и когда всё началось. */
     var welcomed by bool("welcomed", false, false)
     var batteryAsked by bool("batteryAsked", false, false)
@@ -113,7 +120,10 @@ class Prefs(ctx: Context) {
         m.forEach { (k, v) -> if (k !in LOCAL) loads[k]?.invoke(v) }
     }
 
-    private companion object { val LOCAL = setOf("updateRemindAt", "askedNotify", "batteryAsked", "welcomed", "ownBg", "ownTrackName") }
+    private companion object { val LOCAL = setOf("updateRemindAt", "askedNotify", "batteryAsked", "welcomed", "ownBg", "ownTrackName", "knockDay", "knocks", "noteDay") }
+
+    /** Дождаться, пока всё запишется. */
+    fun flush() { sp.edit().commit() }
 
     fun reset() = resets.forEach { it() }
 

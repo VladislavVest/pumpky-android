@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.tr
 import kotlin.math.exp
 import kotlin.math.max
@@ -73,7 +74,9 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     private var tripAt = -100f
     private var trip = 0f
     private var doorAt = -100f
-    private var answer = ""
+    private var answerFor = 0f
+    private var noteAt = -100f
+    override val perch = Perch(Offset(540f, 268f), 118f) { house(540f, 268f, it) }
     private var sweepAt = -100f
     private var frogPad = 0
     private var frogTo = 0
@@ -86,8 +89,11 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         Trick(tr("Рука из болота", "The hand from the swamp")) { t, s -> wave(Offset(300f, 1470f), t, s) },
         Trick(tr("Мухоморы: всё плывёт", "Toadstools: everything floats")) { t, s -> swim(t, s) },
         Trick(tr("Стук в дверь", "Knock on the door")) { t, s -> door(t, s) },
+        Trick(tr("Записка под дверью (нажми на неё)", "A note under the door (tap it)")) { t, s -> if (!DoorNote.waiting) { DoorNote.force(); slide(t + 0.4f, s) } },
         Trick(tr("Веник метёт сам", "The broom sweeps by itself")) { t, s -> sweep(t, s) },
         Trick(tr("Лягушка прыгает", "The frog jumps")) { t, s -> leap(t, s) },
+        Trick(tr("Сова на крыше (разбуди её)", "The owl on the roof (wake her)")) { t, s -> callOwl(t, s) },
+        Trick(tr("Шутка №667, супер редкая", "Joke no. 667, super rare")) { t, s -> doorAt = t; s.sfx.knock(); golden(t, s) },
     )
 
     private fun brew(t: Float, stage: Stage) {
@@ -116,9 +122,25 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     }
 
     private fun door(t: Float, stage: Stage) {
-        if (t - doorAt in 0f..2.6f) return
-        doorAt = t; answer = ANSWERS.filter { it.first != answer && it.second != answer }.random().let { tr(it.first, it.second) }
+        // длинный ответ можно не дочитывать, но сразу его не перебиваем
+        if (t - doorAt in 0f..min(3.4f, 0.8f + answerFor)) return
+        doorAt = t; val rare = kotlin.random.Random.nextInt(Jokes.RARE_ONE_IN) == 0
+        if (rare) golden(t, stage) else answerFor = speak(Jokes.next(Jokes.Kind.DOOR), t + 0.8f) { house(345f, 480f, it) }
+        stage.bump("door")
+        if (DoorNote.knock()) slide(t + 1.6f, stage)
         stage.sfx.knock(); stage.after(260) { stage.sfx.knock() }; stage.after(750) { stage.sfx.creak() }
+    }
+
+    /** Та самая 667-я шутка, золотыми буквами. */
+    private fun golden(t: Float, stage: Stage) {
+        answerFor = speak(Jokes.rare, t + 0.8f, gold = true) { house(345f, 480f, it) }
+        stage.after(800) { stage.sfx.gold(); stage.achieve("joke667") }
+    }
+
+    /** Из-под двери выползает записка. */
+    private fun slide(at: Float, stage: Stage) {
+        noteAt = at
+        stage.after(((at - clock) * 1000).toLong().coerceAtLeast(0)) { stage.sfx.rustle() }
     }
 
     private fun sweep(t: Float, stage: Stage) {
@@ -144,6 +166,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     private fun prank(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
         when {
             p.x in 600f..706f && p.y in 180f..395f -> brew(t, stage)
+            DoorNote.waiting && t > noteAt + 0.6f && near(p, NOTE, max(48f, minR * 1.3f)) -> { noteAt = -100f; stage.sfx.open(); DoorNote.take() }
             p.x in 298f..398f && p.y in 505f..705f -> door(t, stage)
             p.x in 405f..488f && p.y in 490f..628f -> sweep(t, stage)
             near(p, Offset(805f, 1290f), max(82f, minR)) || near(p, Offset(738f, 1370f), max(48f, minR)) || near(p, Offset(840f, 1455f), max(48f, minR)) -> swim(t, stage)
@@ -154,7 +177,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         return true
     }
 
-    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = witch.tap(p, minR, t, stage)
+    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = witch.tap(p, minR, t, stage) { text, at, place -> speak(text, at, place = place) }
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         val sfx = stage.sfx
@@ -175,6 +198,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         sfx.knock()
         if (knocks.hit(t)) {
             danceAt = t; lampKick = t + 0.8f
+            stage.after(700) { shooOwl(t + 0.7f, stage) }
             stage.achieve("hut_dance")
             sfx.creak()
             STOMPS.forEach { s -> stage.after((s * 1000).toLong()) { sfx.stomp() } }
@@ -241,9 +265,24 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         frog(f, t)
         swampHand(f, t)
         witch.run { draw(f, t) }
-        val d = t - doorAt
-        if (d in 0.8f..3.4f) bubble(answer, house(345f, 480f, f), smooth((d - 0.8f) / 0.2f) * (1f - smooth((d - 3.1f) / 0.3f)))
+        if (DoorNote.waiting) note(f, t)
         if (trip > 0f) rainbow(t)
+    }
+
+    /** Уголок бумаги под дверью: выползает и чуть светится, чтобы заметили. */
+    private fun DrawScope.note(f: Fit, t: Float) {
+        if (t < noteAt - 5f) noteAt = -100f // часы леса начались заново
+        val out = smooth((t - noteAt) / 0.7f)
+        if (out <= 0f) return
+        val c = house(NOTE.x - 14f * (1f - out), NOTE.y - 26f * (1f - out), f)
+        val glow = 46f * f.k * (0.85f + 0.15f * sin(t * 2.6f))
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFD98A).copy(alpha = 0.34f * out), Color.Transparent), c, glow), glow, c)
+        val w = 46f * f.k; val h = 27f * f.k
+        rotate(-9f + 1.2f * sin(t * 1.3f), c) {
+            val sheet = Path().apply { moveTo(c.x - w * 0.42f, c.y - h / 2); lineTo(c.x + w * 0.5f, c.y - h * 0.42f); lineTo(c.x + w * 0.46f, c.y + h / 2); lineTo(c.x - w / 2, c.y + h * 0.42f); close() }
+            drawPath(sheet, Brush.linearGradient(listOf(Color(0xFFFFF0CC), Color(0xFFDDBB80)), Offset(c.x - w / 2, c.y - h / 2), Offset(c.x + w / 2, c.y + h / 2)), alpha = out)
+            repeat(3) { i -> drawLine(Color(0xFF6B4A2A).copy(alpha = 0.7f * out), Offset(c.x - w * 0.32f, c.y + h * (0.24f * i - 0.22f)), Offset(c.x + w * (if (i == 2) 0.05f else 0.34f), c.y + h * (0.24f * i - 0.19f)), 1.7f * f.k) }
+        }
     }
 
     /** Цвета медленно текут по экрану. */
@@ -369,6 +408,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     companion object {
         private val WINDOW = Offset(648f, 551f)
         private val LAMP = Offset(171f, 582f)
+        private val NOTE = Offset(352f, 742f)
         private val EYES = listOf(Offset(629f, 562f), Offset(663f, 571f))
         private const val IMAGE_W = 941f
         private const val HOOK_Y = 528f
@@ -380,7 +420,6 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         private val PADS = listOf(Offset(410f, 1413f), Offset(478f, 1502f), Offset(355f, 1592f))
         private val POTION = ColorFilter.tint(Color(0xFF6BE04A))
         private val SWAMP = ColorFilter.tint(Color(0xFF7C779A), androidx.compose.ui.graphics.BlendMode.Modulate)
-        private val ANSWERS = listOf("Кто там?" to "Who's there?", "Никого нет дома!" to "Nobody's home!", "Опять ты?" to "You again?", "Ноги вытирай!" to "Wipe your feet!", "Заходи, если смелый" to "Come in, if you dare")
         private const val DANCE = 3.8f
         /** Когда лапы топают, секунды от начала. */
         private val STOMPS = floatArrayOf(1.15f, 1.87f, 2.55f)
