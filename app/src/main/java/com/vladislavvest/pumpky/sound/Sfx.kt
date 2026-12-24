@@ -13,7 +13,7 @@ import com.vladislavvest.pumpky.data.Signal
 
 /** Короткие звуки леса, сигналы и вибрация. */
 class Sfx(private val app: PumpkyApp) {
-    private val pool = SoundPool.Builder().setMaxStreams(6).setAudioAttributes(
+    private val pool = SoundPool.Builder().setMaxStreams(8).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     ).build()
     private val pops = intArrayOf(R.raw.pop1, R.raw.pop2, R.raw.pop3, R.raw.pop4, R.raw.pop5, R.raw.pop6, R.raw.pop7).map { pool.load(app, it, 1) }
@@ -22,8 +22,25 @@ class Sfx(private val app: PumpkyApp) {
     private val grow = pool.load(app, R.raw.grow, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
+    private val thunders = intArrayOf(R.raw.thunder1, R.raw.thunder2, R.raw.thunder3, R.raw.thunder4, R.raw.thunder5, R.raw.thunder6).map { pool.load(app, it, 1) }
+    private var lastThunder = -1
+    private val rainId = pool.load(app, R.raw.rain, 1)
+    private var rainReady = false
+    private var rainStream = 0
     private var lastPop = -1
     private var signalPlayer: MediaPlayer? = null
+
+    init { pool.setOnLoadCompleteListener { _, id, _ -> if (id == rainId) { rainReady = true; syncRain() } } }
+
+    /** Шум дождя: сильнее дождь, громче шум. Звучит, только пока приложение на экране. */
+    fun syncRain() {
+        val p = app.prefs
+        val v = if (!rainReady || !app.foreground || p.muted || !p.sfx || p.rain == 0) 0f
+        else ((0.10f + 0.45f * p.rain / 100f) * p.weatherVolume / 100f * p.volume / 100f).coerceIn(0f, 1f)
+        if (v < 0.002f) { if (rainStream != 0) pool.stop(rainStream); rainStream = 0 }
+        else if (rainStream == 0) rainStream = pool.play(rainId, v, v, 5, -1, 1f)
+        else pool.setVolume(rainStream, v, v)
+    }
 
     private fun play(id: Int, base: Float, rate: Float = 1f) {
         val p = app.prefs
@@ -35,6 +52,9 @@ class Sfx(private val app: PumpkyApp) {
     fun click() = play(click, 0.16f, 0.95f + (Math.random() * 0.1).toFloat())
     fun grow() = play(grow, 0.5f)
     fun purr() = play(purr, 0.7f)
+
+    /** Взяли карточку в руку или донесли до корзины. */
+    fun lift() { click(); vibrate(longArrayOf(0, 18)) }
 
     fun pop(isGolden: Boolean) {
         var i = pops.indices.random()
@@ -48,6 +68,20 @@ class Sfx(private val app: PumpkyApp) {
     fun firefly() {
         play(winds.random(), 0.25f)
         play(grow, 0.18f)
+    }
+
+    /** Гром: шесть записей, каждый раз чуть другая высота. [power] 0..1 — чем ярче молния, тем громче. */
+    fun thunder(power: Float) {
+        var i = thunders.indices.random()
+        if (i == lastThunder) i = (i + 1) % thunders.size
+        lastThunder = i
+        // первые три записи тихие, далёкие
+        play(thunders[i], ((if (i < 3) 0.7f else 0.4f) + 0.3f * power) * app.prefs.weatherVolume / 100f, 0.82f + Math.random().toFloat() * 0.3f)
+    }
+
+    fun ghost() {
+        play(winds.random(), 0.7f, 0.6f)
+        play(winds.random(), 0.4f, 0.8f)
     }
 
     private fun vibrate(pattern: LongArray) {

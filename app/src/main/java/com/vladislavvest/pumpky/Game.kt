@@ -46,6 +46,9 @@ class Game(private val app: PumpkyApp) {
     var undo by mutableStateOf<Pumpkin?>(null); private set
     private var undoAt = 0L
 
+    /** Только что удалённая тыква и её место на поляне. */
+    var removed by mutableStateOf<Pair<Int, Pumpkin>?>(null); private set
+
     private var lastPopAt = 0L
     private var combo = 0
     private var savedAt = 0L
@@ -67,7 +70,7 @@ class Game(private val app: PumpkyApp) {
     fun tick() {
         val t = SystemClock.elapsedRealtime()
         now = t
-        if (undo != null && t - undoAt > 6_000) undo = null
+        if ((undo != null || removed != null) && t - undoAt > 6_000) { undo = null; removed = null }
         val (s, signals) = GameLogic.advance(state, t, wallOffset(), prefs.rules)
         state = s
         if (signals.isNotEmpty()) {
@@ -115,7 +118,7 @@ class Game(private val app: PumpkyApp) {
     )
 
     fun start(count: Int) = edit { s ->
-        undo = null; combo = 0
+        undo = null; removed = null; combo = 0
         s.copy(
             pumpkins = List(count.coerceIn(1, GameLogic.MAX)) { fresh(it + 1) }, summaryShown = false,
             goalBaseMs = 0, goalSince = if (s.goalMin > 0) now else null, goalReached = 0,
@@ -125,7 +128,7 @@ class Game(private val app: PumpkyApp) {
 
     /** Убрать поляну и вернуться к выбору количества тыкв. Статистика остаётся. */
     fun clearSession() = edit { s ->
-        undo = null
+        undo = null; removed = null
         s.copy(
             pumpkins = emptyList(), summaryShown = false, goalBaseMs = 0, goalSince = null, goalReached = 0,
             pomoMs = 0, breakUntil = null, breakOver = false, resumeIds = emptyList(),
@@ -165,7 +168,7 @@ class Game(private val app: PumpkyApp) {
             )
             s.copy(stats = s.stats.copy(achieved = before + GameLogic.achievementsAfterPop(s, p.golden, combo, LocalTime.now().hour, day)))
         }
-        undo = GameLogic.pause(p, now); undoAt = now
+        removed = null; undo = GameLogic.pause(p, now); undoAt = now
         app.sfx.pop(p.golden)
         fx.tryEmit(Fx.Popped(id, p.golden, combo, state.allPopped))
         if (p.golden) fx.tryEmit(Fx.Toast(tr("✨ Золотая тыква!", "✨ Golden pumpkin!")))
@@ -213,8 +216,27 @@ class Game(private val app: PumpkyApp) {
     }
 
     fun remove(id: Int) {
-        if (undo?.id == id) undo = null
-        edit { s -> if (s.pumpkins.size <= 1) s else s.copy(pumpkins = s.pumpkins.filter { it.id != id }) }
+        tick()
+        val i = state.pumpkins.indexOfFirst { it.id == id }
+        val p = state.pumpkins.getOrNull(i) ?: return
+        if (state.pumpkins.size <= 1) {
+            fx.tryEmit(Fx.Toast(tr("Последнюю тыкву не удалить. Новая сессия есть в меню", "Can't remove the last pumpkin. Start a new session in the menu")))
+            return
+        }
+        edit { s -> s.copy(pumpkins = s.pumpkins.filter { it.id != id }) }
+        undo = null; removed = i to GameLogic.pause(p, now); undoAt = now
+    }
+
+    /** «Вернуть» удалённую: то же место, то же время, на паузе. */
+    fun undoRemove() {
+        val (i, p) = removed ?: return
+        removed = null
+        if (state.pumpkins.size >= GameLogic.MAX) return
+        // пока её не было, номер могла занять новая тыква
+        val back = if (state.pumpkins.none { it.id == p.id }) p else p.copy(id = state.pumpkins.maxOf { it.id } + 1)
+        edit { s -> s.copy(pumpkins = s.pumpkins.toMutableList().apply { add(i.coerceAtMost(size), back) }) }
+        app.sfx.grow()
+        fx.tryEmit(Fx.Grown(back.id))
     }
 
     fun rename(id: Int, title: String) = edit { s ->
@@ -222,6 +244,9 @@ class Game(private val app: PumpkyApp) {
     }
 
     fun swap(a: Int, b: Int) { state = state.copy(pumpkins = GameLogic.swap(state.pumpkins, a, b)) }
+
+    /** Вернуть прежний порядок: пока несли к корзине, соседи успели сдвинуться. */
+    fun order(ids: List<Int>) { state = state.copy(pumpkins = state.pumpkins.sortedBy { p -> ids.indexOf(p.id).let { if (it < 0) Int.MAX_VALUE else it } }) }
 
     fun summaryShown() = edit { it.copy(summaryShown = true) }
 

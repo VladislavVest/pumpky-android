@@ -11,6 +11,8 @@ class Prefs(ctx: Context) {
     private val sp: SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val resets = mutableListOf<() -> Unit>()
 
+    private val month = java.time.LocalDate.now().monthValue
+
     private inner class P<T>(val key: String, val def: T, val read: SharedPreferences.() -> T, val write: SharedPreferences.Editor.(T) -> Unit, resettable: Boolean) :
         ReadWriteProperty<Any?, T> {
         private val st = mutableStateOf(sp.read())
@@ -32,13 +34,19 @@ class Prefs(ctx: Context) {
     var music by bool("music", true)
     var musicVolume by int("musicVolume", 35)
     var track by str("track", "main-d")
+    var ownTrackName by str("ownTrackName", "", false)
     var musicInBackground by bool("musicInBackground", true)
+    var weatherVolume by int("weatherVolume", 70)
     var signalsIgnoreMute by bool("signalsIgnoreMute", true)
 
     // лес
     var fireflies by int("fireflies", 4)
     var leaves by int("leaves", 4)
-    var seasonal by bool("seasonal", true)
+    var petals by int("petals", if (month in 3..5) 4 else 0)
+    /** Снег: сам идёт зимой, пока человек не выбрал своё. */
+    var snow by int("snow", if (month == 12 || month <= 2) 5 else 0)
+    var rain by int("rain", 0)
+    var ownBg by bool("ownBg", false)
     var cat by bool("cat", true)
 
     // тыквы

@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.PowerManager
+import com.vladislavvest.pumpky.Own
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.notify.MusicService
@@ -72,18 +73,21 @@ class Music(private val app: PumpkyApp) {
             if (!hasFocus) return
         }
         val track = app.prefs.track
+        val own = track == Own.TRACK && app.own.hasTrack
+        val key = if (own) "own${app.own.trackVersion}" else track
         runCatching {
-            if (player == null || loadedTrack != track) {
+            if (player == null || loadedTrack != key) {
                 player?.release()
                 val res = if (track == "main-witch") R.raw.music_witch else R.raw.music_main
                 player = MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK)
-                    setDataSource(app, Uri.parse("android.resource://${app.packageName}/$res"))
+                    if (own) setDataSource(app.own.trackFile.path)
+                    else setDataSource(app, Uri.parse("android.resource://${app.packageName}/$res"))
                     isLooping = true
                     prepare()
                 }
-                loadedTrack = track
+                loadedTrack = key
             }
             applyVolume()
             player?.takeIf { !it.isPlaying }?.start()

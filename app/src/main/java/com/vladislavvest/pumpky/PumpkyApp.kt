@@ -19,11 +19,12 @@ class PumpkyApp : Application() {
     lateinit var game: Game private set
     lateinit var music: Music private set
     lateinit var sfx: Sfx private set
+    lateinit var own: Own private set
     val updater by lazy { Updater(this, scope) }
 
     /** Приложение сейчас на экране. */
     var foreground = false
-        set(v) { field = v; game.onForeground(v) }
+        set(v) { field = v; game.onForeground(v); sfx.syncRain() }
 
     override fun onCreate() {
         super.onCreate()
@@ -32,6 +33,7 @@ class PumpkyApp : Application() {
         L.apply(prefs.lang)
         sfx = Sfx(this)
         music = Music(this)
+        own = Own(this)
         Notifier.createChannels(this)
         game = Game(this)
         game.begin()

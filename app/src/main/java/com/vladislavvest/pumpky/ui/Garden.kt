@@ -104,6 +104,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     val bursts = rememberBursts()
     val combos = remember { mutableStateMapOf<Long, Combo>() }
     val places = remember { HashMap<Int, LayoutCoordinates>() }
+    val trash = remember { TrashState() }
     val hiding = remember { mutableStateMapOf<Int, Boolean>() }
     var grown by remember { mutableStateOf<Int?>(null) }
     var armed by remember { mutableStateOf<Pair<Int, Long>?>(null) }
@@ -136,7 +137,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
                 TopBar(onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Нажми на экран, чтобы вернуться", "Just the forest. Tap the screen to return") })
                 BreakBar()
                 Grid(
-                    Modifier.weight(1f), hiding, places, grown, { grown = null },
+                    Modifier.weight(1f), hiding, places, trash, grown, { grown = null },
                     onPumpkin = { p ->
                         if (!p.popped) {
                             if (prefs.hidePopped) hiding[p.id] = true
@@ -157,12 +158,24 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         combos.forEach { (key, c) -> androidx.compose.runtime.key(key) { ComboLabel(c) { combos.remove(key) } } }
         if (bats) Bats { bats = false }
 
+        if (trash.dragging) TrashCorner(trash, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 10.dp, bottom = 6.dp))
+
         // «Вернуть» и подсказки
         Column(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 28.dp else 78.dp, start = 20.dp, end = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             toast?.let { Pill { Text(it, style = MaterialTheme.typography.labelMedium, color = Pal.Gold, textAlign = TextAlign.Center) } }
+            if (!zen) game.removed?.let {
+                Pill {
+                    Text(tr("Тыква удалена", "Pumpkin removed"), style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.padding(6.dp))
+                    Text(
+                        tr("Вернуть", "Undo"), style = MaterialTheme.typography.labelMedium, color = Pal.Orange,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { game.undoRemove() }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+            }
             if (!zen) game.undo?.let {
                 Pill {
                     Text(tr("Тыква лопнута", "Pumpkin popped"), style = MaterialTheme.typography.labelMedium)
@@ -203,6 +216,29 @@ private fun ComboLabel(c: Combo, onDone: () -> Unit) {
         modifier = Modifier.offset { with(d) { IntOffset((c.at.x - 26.dp.toPx()).toInt(), (c.at.y - 62.dp.toPx() - 34.dp.toPx() * a.value).toInt()) } }
             .graphicsLayer { val v = a.value; alpha = if (v < 0.2f) v * 5 else 1 - (v - 0.2f) / 0.8f; val k = if (v < 0.2f) 0.6f + v * 3.2f else 1.24f - v * 0.24f; scaleX = k; scaleY = k },
     )
+}
+
+/** Корзина в углу: появляется, пока карточку держат в руке. */
+private class TrashState {
+    var dragging by mutableStateOf(false)
+    var over by mutableStateOf(false)
+    var box = androidx.compose.ui.geometry.Rect.Zero
+}
+
+@Composable
+private fun TrashCorner(s: TrashState, modifier: Modifier) {
+    val shape = RoundedCornerShape(18.dp)
+    val k by androidx.compose.animation.core.animateFloatAsState(if (s.over) 1.12f else 1f, label = "trash")
+    Column(
+        modifier.onGloballyPositioned { s.box = it.boundsInRoot() }.width(124.dp)
+            .graphicsLayer { scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f) }
+            .clip(shape).background(if (s.over) Color(0xF2B91C1C) else Color(0xF23B1218))
+            .border(1.5.dp, if (s.over) Color(0xFFFECACA) else Pal.Red, shape).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("🗑️", fontSize = 24.sp)
+        Text(if (s.over) tr("Отпусти", "Release") else tr("Удалить", "Delete"), style = MaterialTheme.typography.labelMedium, color = Color(0xFFFEE2E2))
+    }
 }
 
 // ---------- Верхняя и нижняя полоски ----------
@@ -308,7 +344,7 @@ private fun BreakBar() {
 
 @Composable
 private fun Grid(
-    modifier: Modifier, hiding: MutableMap<Int, Boolean>, places: HashMap<Int, LayoutCoordinates>, grown: Int?, onGrown: () -> Unit,
+    modifier: Modifier, hiding: MutableMap<Int, Boolean>, places: HashMap<Int, LayoutCoordinates>, trash: TrashState, grown: Int?, onGrown: () -> Unit,
     onPumpkin: (Pumpkin) -> Unit, onEdit: (Int) -> Unit,
 ) {
     val app = PumpkyApp.instance
@@ -323,6 +359,10 @@ private fun Grid(
     var grab by remember { mutableStateOf(Offset.Zero) }
     var scroll by remember { mutableFloatStateOf(0f) }
     val dragging = dragId != null
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var before by remember { mutableStateOf(emptyList<Int>()) }
+    var gridHeight by remember { mutableFloatStateOf(0f) }
+    fun drop() { dragId = null; scroll = 0f; trash.dragging = false; trash.over = false }
     val clock = rememberForestClock()
     val tap by rememberUpdatedState(onPumpkin)
 
@@ -332,6 +372,7 @@ private fun Grid(
     }
 
     fun swapUnderFinger() {
+        if (trash.over || finger.y > gridHeight) return
         val id = dragId ?: return
         val target = itemAt(finger)?.key as? Int ?: return
         if (target != id) game.swap(id, target)
@@ -351,22 +392,25 @@ private fun Grid(
         GridCells.Adaptive(102.dp), state = grid, userScrollEnabled = !dragging,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth().pointerInput(Unit) {
+        modifier = modifier.fillMaxWidth().onGloballyPositioned { place = it; gridHeight = it.size.height.toFloat() }.pointerInput(Unit) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { o ->
                     itemAt(o)?.let { info ->
                         dragId = info.key as Int; finger = o
-                        grab = Offset(o.x - info.offset.x, o.y - info.offset.y); app.sfx.click()
+                        grab = Offset(o.x - info.offset.x, o.y - info.offset.y); before = game.state.pumpkins.map { it.id }; trash.dragging = true; app.sfx.lift()
                     }
                 },
                 onDrag = { ch, d ->
                     ch.consume(); finger += d
+                    val over = place?.takeIf { it.isAttached }?.localToRoot(finger)?.let { trash.box.contains(it) } == true
+                    if (over && !trash.over) app.sfx.lift()
+                    trash.over = over
                     val edge = 70f * this.density
-                    scroll = when { finger.y < edge -> -9f * this.density / 2; finger.y > size.height - edge -> 9f * this.density / 2; else -> 0f }
+                    scroll = when { over || finger.y > size.height -> 0f; finger.y < edge -> -9f * this.density / 2; finger.y > size.height - edge -> 9f * this.density / 2; else -> 0f }
                     swapUnderFinger()
                 },
-                onDragEnd = { dragId = null; scroll = 0f; game.changed() },
-                onDragCancel = { dragId = null; scroll = 0f; game.changed() },
+                onDragEnd = { val id = dragId; val del = trash.over; drop(); if (del) game.order(before); game.changed(); if (del && id != null) game.remove(id) },
+                onDragCancel = { drop(); game.changed() },
             )
         },
     ) {

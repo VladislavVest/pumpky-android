@@ -1,6 +1,9 @@
 package com.vladislavvest.pumpky.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vladislavvest.pumpky.BuildConfig
 import com.vladislavvest.pumpky.L
+import com.vladislavvest.pumpky.Own
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.achievementText
@@ -70,7 +75,7 @@ fun AppRoot(start: String = "main") {
     var screen by rememberSaveable { mutableStateOf(start) }
     BackHandler(screen != "main") { screen = "main" }
     when (screen) {
-        "menu" -> SettingsScreen({ screen = "main" }) { screen = "stats" }
+        "menu" -> SettingsScreen({ screen = "main" }, { screen = "stats" })
         "stats" -> StatsScreen { screen = "main" }
         else -> if (app.game.state.pumpkins.isEmpty()) StartScreen({ screen = "menu" }, { screen = "stats" })
         else GardenScreen({ screen = "menu" }, { screen = "stats" })
@@ -119,8 +124,8 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
 // ---------- Общий вид страниц ----------
 
 @Composable
-private fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ForestScene(dim = 0.45f) {
+private fun Page(title: String, onBack: () -> Unit, weather: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    ForestScene(dim = 0.45f, front = weather) {
         Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton("‹", onClick = onBack)
@@ -143,22 +148,35 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 // ---------- Настройки ----------
 
+/** Меню: короткий список разделов, внутри каждого только своё. [part] — открытый раздел. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String = "") {
     val app = PumpkyApp.instance
     val p = app.prefs
+    val own = app.own
     val game = app.game
     val ctx = LocalContext.current
+    var part by rememberSaveable { mutableStateOf(startPart) }
     var askNew by remember { mutableStateOf(false) }
     var askReset by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<String?>(null) }
     fun sound() = game.changed()
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) own.setBackground(uri) { failed = tr("Эту картинку открыть не вышло. Попробуй другую.", "Couldn't open this picture. Try another one.") }
+    }
+    val pickTrack = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) own.setTrack(uri) { failed = tr("Этот файл не играет. Попробуй mp3, m4a, ogg или flac.", "This file won't play. Try mp3, m4a, ogg or flac.") }
+    }
+    fun chooseImage() = pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun chooseTrack() { runCatching { pickTrack.launch(arrayOf("audio/*", "application/ogg")) }.onFailure { failed = tr("На телефоне нет программы для выбора файлов.", "There's no file picker on this phone.") } }
 
-    Page(tr("Меню", "Menu"), onBack) {
-        Section(tr("🎃 Тыквы", "🎃 Pumpkins")) {
-            if (game.state.pumpkins.isNotEmpty()) GhostButton(tr("🌱 Новая сессия", "🌱 New session"), Modifier.fillMaxWidth(), color = Pal.Gold) { askNew = true }
-            Spacer(Modifier.height(10.dp))
+    BackHandler(part != "") { part = "" }
+    val back = { part = "" }
+    key(part) { when (part) {
+        "pumpkins" -> Page(tr("Тыквы", "Pumpkins"), back) {
+            Section(tr("Вид", "Look")) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 3) {
                 SKINS.forEach { sk ->
                     val on = p.skin == sk.id
@@ -173,68 +191,118 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            }
+            Section(tr("Лопанье", "Popping")) {
             SliderRow(tr("Сила лопанья", "Pop power"), p.popPower, 1..10, { "${it}x" }) { p.popPower = it }
             ToggleRow(tr("Прятать лопнутые", "Hide popped"), p.hidePopped) { p.hidePopped = it }
             ToggleRow(tr("Золотые тыквы", "Golden pumpkins"), p.golden, tr("Выпадают редко, одна из 50", "Rare, one in 50")) { p.golden = it }
             ToggleRow(tr("Комбо", "Combo"), p.combo, tr("Когда лопаешь быстро, брызг больше", "Pop fast for bigger splashes")) { p.combo = it }
             ToggleRow(tr("Вибрация", "Vibration"), p.vibro) { p.vibro = it }
-        }
-
-        Section(tr("🔊 Звук", "🔊 Sound")) {
-            ToggleRow(tr("Весь звук", "All sound"), !p.muted) { p.muted = !it; if (it) app.music.userTurnedOn(); sound() }
-            SliderRow(tr("Общая громкость", "Master volume"), p.volume, 0..100, onDone = ::sound) { p.volume = it; app.music.applyVolume() }
-            ToggleRow(tr("Музыка", "Music"), p.music) { p.music = it; if (it) app.music.userTurnedOn(); sound() }
-            if (p.music) {
-                SliderRow(tr("Громкость музыки", "Music volume"), p.musicVolume, 0..100, onDone = ::sound) { p.musicVolume = it; app.music.applyVolume() }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TRACKS.forEach { t -> Chip(if (L.en) t.en else t.ru, p.track == t.id, Modifier.weight(1f)) { p.track = t.id; sound() } }
-                }
-                Spacer(Modifier.height(6.dp))
-                ToggleRow(tr("Музыка с погашенным экраном", "Music with the screen off"), p.musicInBackground, tr("Играет, пока тыква в работе", "Plays while a pumpkin is at work")) { p.musicInBackground = it; sound() }
             }
-            ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfx) { p.sfx = it }
-            ToggleRow(tr("Сигналы даже без звука", "Signals even when muted"), p.signalsIgnoreMute, tr("Сова, таймер и помидоро", "Owl, timer and pomodoro")) { p.signalsIgnoreMute = it }
         }
 
-        Section(tr("🌲 Лес", "🌲 Forest")) {
-            StepRow(tr("Светлячки", "Fireflies"), p.fireflies, 0..10) { p.fireflies = it }
-            StepRow(tr("Листики", "Leaves"), p.leaves, 0..8) { p.leaves = it }
-            ToggleRow(tr("Времена года", "Seasons"), p.seasonal, tr("Зимой снег, весной лепестки", "Snow in winter, petals in spring")) { p.seasonal = it }
-            ToggleRow(tr("Котик", "Cat"), p.cat, tr("Иногда приходит. Его можно гладить", "Drops by sometimes. You can pet it")) { p.cat = it }
+        "sound" -> Page(tr("Звук и музыка", "Sound and music"), back) {
+            Section(tr("Громкость", "Volume")) {
+                ToggleRow(tr("Весь звук", "All sound"), !p.muted) { p.muted = !it; if (it) app.music.userTurnedOn(); sound() }
+                SliderRow(tr("Общая громкость", "Master volume"), p.volume, 0..100, onDone = ::sound) { p.volume = it; app.music.applyVolume() }
+                ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfx) { p.sfx = it }
+                if (p.sfx) SliderRow(tr("Дождь и гром", "Rain and thunder"), p.weatherVolume, 0..100) { p.weatherVolume = it }
+                ToggleRow(tr("Сигналы даже без звука", "Signals even when muted"), p.signalsIgnoreMute, tr("Сова, таймер и помидоро", "Owl, timer and pomodoro")) { p.signalsIgnoreMute = it }
+            }
+            Section(tr("Музыка", "Music")) {
+                ToggleRow(tr("Музыка", "Music"), p.music) { p.music = it; if (it) app.music.userTurnedOn(); sound() }
+                if (p.music) {
+                    SliderRow(tr("Громкость музыки", "Music volume"), p.musicVolume, 0..100, onDone = ::sound) { p.musicVolume = it; app.music.applyVolume() }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TRACKS.forEach { t -> Chip(if (L.en) t.en else t.ru, p.track == t.id, Modifier.weight(1f)) { p.track = t.id; sound() } }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (own.hasTrack) {
+                        Chip("🎵 " + p.ownTrackName.ifBlank { tr("Свой трек", "My track") }, p.track == Own.TRACK, Modifier.fillMaxWidth()) { p.track = Own.TRACK; sound() }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    GhostButton(
+                        if (own.busy) tr("Открываю…", "Opening…") else if (own.hasTrack) tr("Выбрать другой трек", "Choose another track") else tr("🎵 Поставить свой трек", "🎵 Use my own track"),
+                        Modifier.fillMaxWidth(), color = Pal.Gold,
+                    ) { if (!own.busy) chooseTrack() }
+                    Spacer(Modifier.height(6.dp))
+                    ToggleRow(tr("Музыка с погашенным экраном", "Music with the screen off"), p.musicInBackground, tr("Играет, пока тыква в работе", "Plays while a pumpkin is at work")) { p.musicInBackground = it; sound() }
+                }
+            }
         }
 
-        Section(tr("🍅 Помидоро", "🍅 Pomodoro")) {
+        "forest" -> Page(tr("Лес и погода", "Forest and weather"), back, weather = true) {
+            Section(tr("Погода", "Weather")) {
+                StepRow(tr("❄️ Снег", "❄️ Snow"), p.snow, 0..10) { p.snow = it }
+                StepRow(tr("🍂 Листики", "🍂 Leaves"), p.leaves, 0..8) { p.leaves = it }
+                StepRow(tr("🌸 Лепестки", "🌸 Petals"), p.petals, 0..8) { p.petals = it }
+                SliderRow(tr("🌧️ Дождь", "🌧️ Rain"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
+            }
+            Section(tr("Фон", "Background")) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(tr("Лес", "Forest"), !p.ownBg, Modifier.weight(1f)) { own.showBackground(false) }
+                    if (own.hasBackground) Chip(tr("Свой", "My own"), p.ownBg, Modifier.weight(1f)) { own.showBackground(true) }
+                }
+                Spacer(Modifier.height(8.dp))
+                GhostButton(
+                    if (own.busy) tr("Открываю…", "Opening…") else if (own.hasBackground) tr("Выбрать другую картинку", "Choose another picture") else tr("🖼️ Поставить свой фон", "🖼️ Use my own background"),
+                    Modifier.fillMaxWidth(), color = Pal.Gold,
+                ) { if (!own.busy) chooseImage() }
+            }
+            Section(tr("Жители", "Residents")) {
+                StepRow(tr("Светлячки", "Fireflies"), p.fireflies, 0..10) { p.fireflies = it }
+                ToggleRow(tr("Котик", "Cat"), p.cat, tr("Гуляет по поляне. Его можно гладить", "Walks around the garden. You can pet it")) { p.cat = it }
+            }
+        }
+
+        "pomodoro" -> Page(tr("Помидоро", "Pomodoro"), back) {
+            Panel(Modifier.fillMaxWidth()) {
             ToggleRow(tr("Перерывы сами", "Automatic breaks"), p.pomodoro, tr("Поработал, тыквы встали на паузу, отдохнул", "Work, pumpkins pause, take a rest")) { p.pomodoro = it; game.rulesChanged() }
             if (p.pomodoro) {
                 StepRow(tr("Работа", "Work"), p.pomoWork, 5..90, 5, { "$it " + tr("мин", "min") }) { p.pomoWork = it; game.rulesChanged() }
                 StepRow(tr("Перерыв", "Break"), p.pomoBreak, 1..30, 1, { "$it " + tr("мин", "min") }) { p.pomoBreak = it; game.rulesChanged() }
             }
+            }
         }
 
-        Section(tr("⚙️ Остальное", "⚙️ Other")) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ru" to "Русский", "en" to "English").forEach { (code, name) ->
-                    Chip(name, L.code == code, Modifier.weight(1f)) { p.lang = code; L.apply(code); Notifier.createChannels(app); game.changed() }
-                }
+        "about" -> Page(tr("О приложении", "About"), back) {
+            Panel(Modifier.fillMaxWidth()) {
+                LinkRow(tr("❓ Как всё устроено", "❓ How it works")) { about = true }
+                LinkRow(tr("🖥 Pumpky для компьютера", "🖥 Pumpky for desktop"), tr("Тот же лес для Windows", "The same forest for Windows")) { PumpkyApp.open(ctx, PumpkyApp.DESKTOP_URL) }
+                LinkRow(tr("🔒 Политика конфиденциальности", "🔒 Privacy policy"), tr("Коротко: мы ничего о тебе не собираем", "In short: we collect nothing about you")) { PumpkyApp.open(ctx, PumpkyApp.PRIVACY_URL) }
+                LinkRow(tr("↺ Настройки по умолчанию", "↺ Default settings"), color = Pal.Muted) { askReset = true }
             }
-            Spacer(Modifier.height(6.dp))
+        }
+
+        else -> Page(tr("Меню", "Menu"), onBack) {
+            if (game.state.pumpkins.isNotEmpty()) GhostButton(tr("🌱 Новая сессия", "🌱 New session"), Modifier.fillMaxWidth(), color = Pal.Gold) { askNew = true }
+            Section(tr("Настройки", "Settings")) {
             if (!Notifier.allowed(ctx)) LinkRow(tr("🔔 Уведомления выключены", "🔔 Notifications are off"), tr("Без них не услышишь таймер с погашенным экраном. Нажми, чтобы включить", "Without them you won't hear the timer with the screen off. Tap to enable"), Pal.Orange) {
                 runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
-            if (BuildConfig.SELF_UPDATE) UpdateRow()
-            LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
-            LinkRow(tr("❓ Как всё устроено", "❓ How it works")) { about = true }
-            LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
-            LinkRow(tr("🖥 Pumpky для компьютера", "🖥 Pumpky for desktop"), tr("Тот же лес для Windows", "The same forest for Windows")) { PumpkyApp.open(ctx, PumpkyApp.DESKTOP_URL) }
-            LinkRow(tr("🔒 Политика конфиденциальности", "🔒 Privacy policy"), tr("Коротко: мы ничего о тебе не собираем", "In short: we collect nothing about you")) { PumpkyApp.open(ctx, PumpkyApp.PRIVACY_URL) }
-            LinkRow(tr("↺ Настройки по умолчанию", "↺ Default settings"), color = Pal.Muted) { askReset = true }
+                LinkRow(tr("🎃 Тыквы", "🎃 Pumpkins"), tr("Скины, золотые, комбо, вибрация", "Skins, golden, combo, vibration")) { part = "pumpkins" }
+                LinkRow(tr("🌲 Лес и погода", "🌲 Forest and weather"), tr("Снег, дождь, листики, свой фон, котик", "Snow, rain, leaves, own background, cat")) { part = "forest" }
+                LinkRow(tr("🔊 Звук и музыка", "🔊 Sound and music"), tr("Громкость, свой трек", "Volume, own track")) { part = "sound" }
+                LinkRow(tr("🍅 Помидоро", "🍅 Pomodoro"), tr("Перерывы сами", "Automatic breaks")) { part = "pomodoro" }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ru" to "Русский", "en" to "English").forEach { (code, name) ->
+                        Chip(name, L.code == code, Modifier.weight(1f)) { p.lang = code; L.apply(code); Notifier.createChannels(app); game.changed() }
+                    }
+                }
+            }
+            Panel(Modifier.fillMaxWidth()) {
+                if (BuildConfig.SELF_UPDATE) UpdateRow()
+                LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
+                LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
+                LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { part = "about" }
+            }
+            PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
+            Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
+    } }
 
-        PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
-        Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-    }
-
+    failed?.let { text -> ForestDialog({ failed = null }) { DialogTitle(tr("Не получилось", "Didn't work")); DialogText(text); PrimaryButton(tr("Понятно", "Got it"), Modifier.fillMaxWidth()) { failed = null } } }
     if (askNew) Confirm(
         tr("Новая сессия?", "New session?"), tr("Тыквы с этой поляны исчезнут. Статистика останется.", "Pumpkins from this garden will be gone. Stats stay."),
         tr("Начать", "Start"), { askNew = false },
@@ -242,7 +310,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit) {
     if (askReset) Confirm(
         tr("Вернуть настройки?", "Reset settings?"), tr("Звук, лес и скин станут как в начале. Тыквы и статистика останутся.", "Sound, forest and skin go back to defaults. Pumpkins and stats stay."),
         tr("Вернуть", "Reset"), { askReset = false },
-    ) { askReset = false; p.reset(); L.apply(p.lang); game.rulesChanged() }
+    ) { askReset = false; p.reset(); own.showBackground(false); L.apply(p.lang); game.rulesChanged() }
     if (about) AboutDialog { about = false }
 }
 
@@ -286,9 +354,9 @@ private fun AboutDialog(onClose: () -> Unit) = ForestDialog(onClose) {
         tr("Тыква = дело", "Pumpkin = task") to tr("Нажми на надпись под тыквой и впиши задачу. Сделал, нажми на тыкву, и она лопнет.", "Tap the label under a pumpkin and type the task. Done? Tap the pumpkin and it pops."),
         tr("Время", "Time") to tr("Кнопка ▶ считает, сколько ушло на дело. Идёт и с погашенным экраном. Поработал 25 минут, внутри тыквы загорится свечка.", "The ▶ button counts time spent. It runs with the screen off too. After 25 minutes a candle lights up inside."),
         tr("Случайно лопнул", "Popped by accident") to tr("Сразу нажми «Вернуть» внизу. Позже можно посадить заново: нажми на лопнутую два раза, время обнулится.", "Tap «Undo» at the bottom right away. Later you can replant: tap a popped one twice, time resets."),
-        tr("Порядок", "Order") to tr("Зажми карточку и перетащи.", "Hold a card and drag it."),
+        tr("Порядок", "Order") to tr("Зажми карточку и перетащи. В углу появится корзина: донеси до неё, и тыква удалится.", "Hold a card and drag it. A bin appears in the corner: drop the card there to delete it."),
         tr("🎯 Фокус и 🌲 лес", "🎯 Focus and 🌲 forest") to tr("Фокус притушит всё, кроме тыквы в работе. 🌲 спрячет карточки, останется только лес.", "Focus dims everything but the working pumpkin. 🌲 hides the cards and leaves just the forest."),
-        tr("Лес живой", "The forest is alive") to tr("Светлячков можно трогать, котика гладить. А ещё где-то тут пасхалка 👻", "You can touch fireflies and pet the cat. And there's an easter egg somewhere 👻"),
+        tr("Лес живой", "The forest is alive") to tr("Нажми на луну, и ударит молния. Светлячков можно трогать, котика гладить. А ещё где-то тут пасхалка 👻", "Tap the moon for lightning. You can touch fireflies and pet the cat. And there's an easter egg somewhere 👻"),
     ).forEach { (a, b) ->
         Column(Modifier.fillMaxWidth()) {
             Text(a, style = MaterialTheme.typography.titleSmall, color = Pal.Gold)
@@ -321,7 +389,7 @@ fun StatsScreen(onBack: () -> Unit) {
             Tile(tr("Золотых", "Golden"), "${st.golden} ✨", tr("одна из 50", "one in 50"), Modifier.weight(1f))
         }
         Section(tr("Последние 7 дней, минуты", "Last 7 days, minutes")) { WeekChart((6 downTo 0).map { today - it to ((st.days[today - it]?.ms ?: 0) / 60_000).toInt() }) }
-        val track = st.trackMs.maxByOrNull { it.value }?.key?.let { id -> TRACKS.firstOrNull { it.id == id } }
+        val track = st.trackMs.maxByOrNull { it.value }?.key?.let { id -> if (id == Own.TRACK) com.vladislavvest.pumpky.data.Track(id, app.prefs.ownTrackName.ifBlank { "Свой трек" }, app.prefs.ownTrackName.ifBlank { "My track" }) else TRACKS.firstOrNull { it.id == id } }
         val skin = st.skinPops.filterValues { it > 0 }.maxByOrNull { it.value }?.key?.let { id -> SKINS.firstOrNull { it.id == id } }
         if (track != null || skin != null) Panel(Modifier.fillMaxWidth()) {
             track?.let { Fact(tr("Любимый трек", "Favourite track"), if (L.en) it.en else it.ru) }

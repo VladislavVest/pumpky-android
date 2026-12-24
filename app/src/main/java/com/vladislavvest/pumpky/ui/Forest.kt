@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -20,19 +21,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.vladislavvest.pumpky.PumpkyApp
-import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.Shape
-import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -40,25 +43,20 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class Season { SPRING, SUMMER, AUTUMN, WINTER }
-
-fun seasonNow(month: Int = LocalDate.now().monthValue): Season = when (month) {
-    3, 4, 5 -> Season.SPRING
-    6, 7, 8 -> Season.SUMMER
-    9, 10, 11 -> Season.AUTUMN
-    else -> Season.WINTER
-}
+/** Лес живёт дальше, когда переходишь между экранами: листья и снег не начинаются заново. */
+private var forestTime = 20f
 
 /** Часы леса в секундах. На слабых телефонах хватает ~30 кадров, батарея целее. */
 @Composable
 fun rememberForestClock(): () -> Float {
-    var t by remember { mutableFloatStateOf(0f) }
+    var t by remember { mutableFloatStateOf(forestTime) }
     LaunchedEffect(Unit) {
+        val from = if (forestTime > 7_200f) 20f else forestTime
         var start = 0L
         var last = 0L
         while (true) withFrameNanos { n ->
             if (start == 0L) start = n
-            if (n - last >= 30_000_000L) { last = n; t = (n - start) / 1e9f }
+            if (n - last >= 30_000_000L) { last = n; t = from + (n - start) / 1e9f; forestTime = t }
         }
     }
     return { t }
@@ -105,23 +103,28 @@ private fun loop(pts: List<Pair<Float, Float>>, t: Float): Offset {
     return Offset(f(a.first, b.first, c.first, d.first), f(a.second, b.second, c.second, d.second))
 }
 
-private class Leaf(i: Int, rnd: Random) {
+private class Leaf(i: Int, rnd: Random, k: Float = 1f) {
     val x = 0.06f + rnd.nextFloat() * 0.88f
     val dur = 13f + rnd.nextFloat() * 9f
     val delay = i * 3.7f + rnd.nextFloat() * 3f
     val sway = 0.05f + rnd.nextFloat() * 0.07f
     val spin = if (rnd.nextBoolean()) 1f else -1f
-    val size = 16f + rnd.nextFloat() * 8f
+    val size = (16f + rnd.nextFloat() * 8f) * k
 }
 
-private class Flake(rnd: Random) {
+private class Flake(i: Int, rnd: Random) {
+    /** Ближние крупнее, быстрее и летят перед карточками. */
+    val near = i % 2 == 0
     val x = rnd.nextFloat()
-    val dur = 13f + rnd.nextFloat() * 12f
+    val dur = (if (near) 8f else 14f) + rnd.nextFloat() * 8f
     val delay = rnd.nextFloat() * 26f
     val drift = rnd.nextFloat() * 0.16f - 0.08f
-    val r = 1.2f + rnd.nextFloat() * 1.8f
+    val r = if (near) 1.9f + rnd.nextFloat() * 1.9f else 1f + rnd.nextFloat() * 1f
+    val wave = 4f + rnd.nextFloat() * 6f
 }
 
+private val LEAF_COLORS = Color(0xFFFF9F43) to Color(0xFFD35400)
+private val PETAL_COLORS = Color(0xFFFBCFE8) to Color(0xFFF472B6)
 private val LEAF = Path().apply { moveTo(-1f, 0f); cubicTo(-0.55f, -0.62f, 0.35f, -0.62f, 1f, 0f); cubicTo(0.55f, 0.62f, -0.35f, 0.62f, -1f, 0f); close() }
 
 /** Доля картинки, где стоит луна (forest.jpg). */
@@ -136,24 +139,33 @@ private fun moonAt(size: Size): Pair<Offset, Float> {
 }
 
 /**
- * Живой лес: луна дышит светом, туман, листики, снег зимой и светлячки, которых можно трогать.
- * [dim] — насколько притушить лес под карточками. [onTap] — нажали на пустое место.
+ * Живой лес: луна дышит светом, туман, листики, лепестки, снег, дождь и светлячки, которых можно трогать.
+ * [dim] — насколько притушить лес под карточками. [front] — погода летит и перед карточками (в меню мешает читать). [onTap] — нажали на пустое место.
  */
 @Composable
-fun ForestScene(dim: Float, modifier: Modifier = Modifier, onTap: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
+fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true, onTap: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
     val app = PumpkyApp.instance
     val prefs = app.prefs
     val clock = rememberForestClock()
+    val scope = rememberCoroutineScope()
+    val own = app.own.background
+    val scene = own ?: app.own.forest
     val flies = remember(prefs.fireflies) { List(prefs.fireflies) { Firefly(it) } }
-    val season = if (prefs.seasonal) seasonNow() else Season.AUTUMN
     val leaves = remember(prefs.leaves) { Random(7).let { r -> List(prefs.leaves) { Leaf(it, r) } } }
-    val snow = remember(prefs.leaves, season) { Random(11).let { r -> if (season == Season.WINTER) List(prefs.leaves * 6) { Flake(r) } else emptyList() } }
+    val petals = remember(prefs.petals) { Random(23).let { r -> List(prefs.petals * 2) { Leaf(it, r, 0.62f) } } }
+    val snow = remember(prefs.snow) { Random(11).let { r -> List(prefs.snow * 12) { Flake(it, r) } } }
+    val raining = prefs.rain > 0
+    val rain = remember(raining) { Rain() }
+    val drops = remember(raining, scene) { if (raining) Rain.looks(scene) else emptyList() }
     var moonTaps by remember { mutableStateOf(listOf<Float>()) }
+    var bolt by remember { mutableStateOf<Bolt?>(null) }
     var last by remember { mutableFloatStateOf(0f) }
     var ghost by remember { mutableStateOf(false) }
 
+    LaunchedEffect(prefs.rain, prefs.muted, prefs.sfx, prefs.volume, prefs.weatherVolume) { app.sfx.syncRain() }
+
     Box(
-        modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap) {
+        modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap, own) {
             detectTapGestures { p ->
                 val t = clock()
                 val near = flies.minByOrNull { hypot(it.pos.x - p.x, it.pos.y - p.y) }
@@ -161,7 +173,12 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, onTap: () -> Unit = {
                 if (near != null && hypot(near.pos.x - p.x, near.pos.y - p.y) < 34.dp2px(density)) {
                     near.burstAt = t; near.boostUntil = t + 2.2f; near.theme = BURSTS.indices.random()
                     app.sfx.firefly()
-                } else if (hypot(moon.x - p.x, moon.y - p.y) < r * 1.2f) {
+                } else if (own == null && hypot(moon.x - p.x, moon.y - p.y) < r * 1.2f) {
+                    // чаще трёх вспышек в секунду нельзя: вредно для глаз
+                    if (bolt.let { it == null || t - it.start > 0.4f }) {
+                        val b = Bolt(t); bolt = b
+                        scope.launch { delay(b.thunderAfterMs); app.sfx.thunder(b.power) }
+                    }
                     // пасхалка: три быстрых нажатия на луну
                     moonTaps = moonTaps.filter { t - it < 1.6f } + t
                     if (moonTaps.size >= 3) { moonTaps = emptyList(); ghost = true; app.game.achieve("ghost") }
@@ -169,24 +186,32 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, onTap: () -> Unit = {
             }
         }
     ) {
-        Image(painterResource(R.drawable.forest), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Canvas(Modifier.fillMaxSize()) {
             val t = clock()
-            moonGlow(t)
-            mist(t)
-            snow.forEach { flake(it, t) }
-            leaves.forEach { leaf(it, t, season) }
+            if (own == null) { moonGlow(t); mist(t) }
+            bolt?.run { drawBolt(t) }
+            snow.forEach { if (!it.near || !front) flake(it, t) }
+            leaves.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, LEAF_COLORS) }
+            petals.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, PETAL_COLORS) }
         }
         if (dim > 0f) Box(Modifier.fillMaxSize().background(Color(0xFF070910).copy(alpha = dim)))
         content()
-        // светлячки летают поверх карточек, но нажатия не перехватывают
+        // погода и светлячки поверх карточек, но нажатия не перехватывают
         Canvas(Modifier.fillMaxSize()) {
             val t = clock()
             val dt = (t - last).coerceIn(0f, 0.1f)
             last = t
+            if (front) {
+                leaves.forEachIndexed { i, l -> if (i % 2 == 0) leaf(l, t, LEAF_COLORS) }
+                petals.forEachIndexed { i, l -> if (i % 2 == 0) leaf(l, t, PETAL_COLORS) }
+                snow.forEach { if (it.near) flake(it, t) }
+            }
             flies.forEach { fly(it, t, dt) }
+            if (raining && front) { rain.step(minOf(dt, 0.05f), size.width / density, size.height / density, prefs.rain); rain.run { draw(t, drops) } }
         }
         if (ghost) Ghost(clock) { ghost = false }
+        if (bolt != null) Canvas(Modifier.fillMaxSize()) { val t = clock(); bolt?.run { drawFlash(t) } }
     }
 }
 
@@ -214,18 +239,14 @@ private fun DrawScope.mist(t: Float) {
     cloud(0.50f + 0.12f * b, 0.95f, 0.75f, 0.11f, Color(0xFFD7EAFC), 0.05f + 0.09f * a)
 }
 
-private fun DrawScope.leaf(l: Leaf, t: Float, season: Season) {
+private fun DrawScope.leaf(l: Leaf, t: Float, colors: Pair<Color, Color>) {
     if (t < l.delay) return
     val u = ((t - l.delay) / l.dur) % 1f
     val a = when { u < 0.06f -> u / 0.06f; u > 0.8f -> (1f - u) / 0.2f; else -> 1f } * 0.9f
     val x = (l.x + l.sway * sin(u * 9f)) * size.width
     val y = -0.02f * size.height + u * size.height * 1.02f
     val r = l.size * density / 2
-    val (c1, c2) = when (season) {
-        Season.SPRING -> Color(0xFFFBCFE8) to Color(0xFFF472B6)
-        Season.SUMMER -> Color(0xFF86EFAC) to Color(0xFF15803D)
-        else -> Color(0xFFFF9F43) to Color(0xFFD35400)
-    }
+    val (c1, c2) = colors
     translate(x, y) {
         rotate(l.spin * u * 620f, Offset.Zero) {
             scale(r, r * (0.45f + 0.55f * kotlin.math.abs(cos(u * 14f))), Offset.Zero) {
@@ -236,10 +257,21 @@ private fun DrawScope.leaf(l: Leaf, t: Float, season: Season) {
     }
 }
 
+/** Мягкая снежинка: рисуем один раз, дальше только двигаем. */
+private val flakeImage by lazy {
+    ImageBitmap(48, 48).also { img ->
+        androidx.compose.ui.graphics.Canvas(img).drawCircle(Offset(24f, 24f), 24f, androidx.compose.ui.graphics.Paint().apply {
+            shader = androidx.compose.ui.graphics.RadialGradientShader(Offset(24f, 24f), 24f, listOf(Color.White, Color.White.copy(alpha = 0.92f), Color(0xFFE8F2FF).copy(alpha = 0.35f), Color.Transparent), listOf(0f, 0.38f, 0.66f, 1f))
+        })
+    }
+}
+
 private fun DrawScope.flake(f: Flake, t: Float) {
     val u = ((t + f.delay) / f.dur) % 1f
     val a = when { u < 0.08f -> u / 0.08f; u > 0.9f -> (1f - u) / 0.1f; else -> 1f } * 0.8f
-    drawCircle(Color.White.copy(alpha = a), f.r * density, Offset((f.x + f.drift * sin(u * 6.3f)) * size.width, u * size.height))
+    val c = Offset((f.x + f.drift * u + 0.02f * sin(u * f.wave * 3f + f.delay)) * size.width, u * size.height)
+    val d = (f.r * 3.2f * density).toInt()
+    drawImage(flakeImage, dstOffset = IntOffset((c.x - d / 2f).toInt(), (c.y - d / 2f).toInt()), dstSize = IntSize(d, d), alpha = a)
 }
 
 private fun DrawScope.fly(f: Firefly, t: Float, dt: Float) {
@@ -360,19 +392,9 @@ private operator fun FloatArray.component5() = this[4]
 @Composable
 private fun Ghost(clock: () -> Float, onDone: () -> Unit) {
     val start = remember { clock() }
-    val body = remember {
-        listOf(
-            Shape("M10 95 L10 45 C10 20 25 5 45 5 C65 5 80 20 80 45 L80 95 L70 85 L60 95 L50 85 L40 95 L30 85 L20 95 Z", 0xEBF8FAFC),
-            Shape("M28 42 A6 9 0 1 0 40 42 A6 9 0 1 0 28 42 Z", 0xFF0F172A), Shape("M50 42 A6 9 0 1 0 62 42 A6 9 0 1 0 50 42 Z", 0xFF0F172A),
-            Shape("M37 64 A8 10 0 1 0 53 64 A8 10 0 1 0 37 64 Z", 0xFF0F172A),
-        ).pieces()
-    }
-    LaunchedEffect(Unit) { PumpkyApp.instance.sfx.firefly(); kotlinx.coroutines.delay(3300); onDone() }
-    Canvas(Modifier.fillMaxSize()) {
-        val u = ((clock() - start) / 3.2f).coerceIn(0f, 1f)
-        val show = when { u < 0.25f -> u / 0.25f; u > 0.75f -> (1 - u) / 0.25f; else -> 1f }
-        translate(size.width - 82f * density * show, size.height * 0.36f + 5 * density * sin(u * 24f)) { scale(density, density, Offset.Zero) { drawPieces(body) } }
-    }
+    LaunchedEffect(Unit) { PumpkyApp.instance.sfx.ghost(); kotlinx.coroutines.delay(6_600); onDone() }
+    val figure = remember { GhostFigure(PumpkyApp.instance.resources) }
+    Canvas(Modifier.fillMaxSize()) { val t = clock(); figure.run { draw((t - start) / 6.5f, t) } }
 }
 
 @Composable

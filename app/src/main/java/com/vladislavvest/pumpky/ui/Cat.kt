@@ -53,12 +53,12 @@ object CatMood {
     }
 }
 
-private const val OUT = 0x808EA2C4
+private const val OUT = 0xD9A9BDDF
 private val TAIL = Shape("M10 22 C2 18 0 8 6 4", stroke = 0xFF0B0F1A, width = 4f)
 private val BODY = listOf(
-    Shape("M10 25 A20 10 0 1 0 50 25 A20 10 0 1 0 10 25 Z", 0xFF0B0F1A, OUT, 0.8f),
-    Shape("M48 12 L49 3 L55 10 Z M56 10 L61 3 L62 12 Z", 0xFF0B0F1A, OUT, 0.8f),
-    Shape("M45 18 A9 9 0 1 0 63 18 A9 9 0 1 0 45 18 Z", 0xFF0B0F1A, OUT, 0.8f),
+    Shape("M10 25 A20 10 0 1 0 50 25 A20 10 0 1 0 10 25 Z", 0xFF0B0F1A, OUT, 1.1f),
+    Shape("M48 12 L49 3 L55 10 Z M56 10 L61 3 L62 12 Z", 0xFF0B0F1A, OUT, 1.1f),
+    Shape("M45 18 A9 9 0 1 0 63 18 A9 9 0 1 0 45 18 Z", 0xFF0B0F1A, OUT, 1.1f),
     Shape("M30 20 C38 17 44 16 50 20 L48 30 L32 32 Z", 0xFF0B0F1A),
 )
 
@@ -70,7 +70,7 @@ fun GardenCat(modifier: Modifier = Modifier, startNow: Boolean = false) {
     var walking by remember { mutableStateOf(startNow) }
     var trips by remember { mutableIntStateOf(0) }
     LaunchedEffect(trips) {
-        if (!walking) { delay(if (trips == 0) 25_000L + Random.nextLong(30_000) else 180_000L + Random.nextLong(180_000)); walking = true }
+        if (!walking) { delay(if (trips == 0) 6_000L + Random.nextLong(6_000) else 45_000L + Random.nextLong(45_000)); walking = true }
     }
     if (!walking) return
     var x by remember { mutableFloatStateOf(0f) } // 0..1 дорога через экран
