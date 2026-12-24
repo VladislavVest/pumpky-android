@@ -226,10 +226,10 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 ToggleRow(tr("Музыка", "Music"), p.music) { p.music = it; if (it) app.music.userTurnedOn(); sound() }
                 if (p.music) {
                     SliderRow(tr("Громкость музыки", "Music volume"), p.musicVolume, 0..100, onDone = ::sound) { p.musicVolume = it; app.music.applyVolume() }
-                    if (TRACKS.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TRACKS.forEach { t -> Chip(if (L.en) t.en else t.ru, app.music.playing == t.id, Modifier.weight(1f)) { p.track = t.id; sound() } }
+                    TRACKS.forEach { t ->
+                        Chip(t.title, app.music.playing == t.id, Modifier.fillMaxWidth()) { p.track = t.id; sound() }
+                        Spacer(Modifier.height(8.dp))
                     }
-                    Spacer(Modifier.height(8.dp))
                     if (own.hasTrack) {
                         Chip("🎵 " + p.ownTrackName.ifBlank { tr("Свой трек", "My track") }, p.track == Own.TRACK, Modifier.fillMaxWidth()) { p.track = Own.TRACK; sound() }
                         Spacer(Modifier.height(8.dp))
@@ -346,9 +346,10 @@ private fun RightsDialog(onClose: () -> Unit) {
         full.let { id ->
             if (id == null) {
                 DialogText(tr(
-                    "© 2026 Vestimo Studio. Все права защищены.\n\nPumpky можно бесплатно скачивать и использовать. Копировать, изменять, продавать и распространять программу или её части без письменного разрешения автора нельзя.\n\nЧужие части остаются под своими лицензиями: шрифты Comfortaa и Unbounded (SIL OFL 1.1), библиотеки Android и Kotlin (Apache 2.0). Гром и карканье: xUMR, WuxiaScrub, Jofae (CC0).",
-                    "© 2026 Vestimo Studio. All rights reserved.\n\nPumpky is free to download and use. Copying, modifying, selling or distributing the app or its parts without the author's written permission is not allowed.\n\nThird-party parts keep their own licenses: Comfortaa and Unbounded fonts (SIL OFL 1.1), Android and Kotlin libraries (Apache 2.0). Thunder and caws: xUMR, WuxiaScrub, Jofae (CC0).",
+                    "© 2026 Vestimo Studio. Все права защищены.\n\nPumpky можно бесплатно скачивать и использовать. Копировать, изменять, продавать и распространять программу или её части без письменного разрешения автора нельзя.\n\nЧужие части остаются под своими лицензиями: шрифты Comfortaa и Unbounded (SIL OFL 1.1), библиотеки Android и Kotlin (Apache 2.0). Музыка: Alexandr Zhelanov, cynicmusic, Augmentality, HitCtrl, Scott Buckley (подробности ниже). Гром и карканье: xUMR, WuxiaScrub, Jofae (CC0).",
+                    "© 2026 Vestimo Studio. All rights reserved.\n\nPumpky is free to download and use. Copying, modifying, selling or distributing the app or its parts without the author's written permission is not allowed.\n\nThird-party parts keep their own licenses: Comfortaa and Unbounded fonts (SIL OFL 1.1), Android and Kotlin libraries (Apache 2.0). Music: Alexandr Zhelanov, cynicmusic, Augmentality, HitCtrl, Scott Buckley (details below). Thunder and caws: xUMR, WuxiaScrub, Jofae (CC0).",
                 ))
+                GhostButton(tr("Музыка: авторы и лицензии", "Music: authors and licenses"), Modifier.fillMaxWidth()) { full = R.raw.license_music }
                 GhostButton(tr("Лицензия шрифтов", "Font license"), Modifier.fillMaxWidth()) { full = R.raw.license_ofl }
                 GhostButton(tr("Лицензия библиотек", "Library license"), Modifier.fillMaxWidth()) { full = R.raw.license_apache }
             } else Text(remember(id) { ctx.resources.openRawResource(id).bufferedReader().use { it.readText() } }, style = MaterialTheme.typography.bodySmall)
@@ -441,10 +442,11 @@ fun StatsScreen(onBack: () -> Unit) {
             Tile(tr("Золотых", "Golden"), "${st.golden} ✨", tr("одна из 50", "one in 50"), Modifier.weight(1f))
         }
         Section(tr("Последние 7 дней, минуты", "Last 7 days, minutes")) { WeekChart((6 downTo 0).map { today - it to ((st.days[today - it]?.ms ?: 0) / 60_000).toInt() }) }
-        val track = st.trackMs.filterKeys { k -> k == Own.TRACK || TRACKS.any { it.id == k } }.maxByOrNull { it.value }?.key?.let { id -> if (id == Own.TRACK) com.vladislavvest.pumpky.data.Track(id, app.prefs.ownTrackName.ifBlank { "Свой трек" }, app.prefs.ownTrackName.ifBlank { "My track" }, 0) else TRACKS.firstOrNull { it.id == id } }
+        val track = st.trackMs.filterKeys { k -> k == Own.TRACK || TRACKS.any { it.id == k } }.maxByOrNull { it.value }?.key
+            ?.let { id -> TRACKS.firstOrNull { it.id == id }?.title ?: app.prefs.ownTrackName.ifBlank { tr("Свой трек", "My track") } }
         val skin = st.skinPops.filterValues { it > 0 }.maxByOrNull { it.value }?.key?.let { id -> SKINS.firstOrNull { it.id == id } }
         if (track != null || skin != null) Panel(Modifier.fillMaxWidth()) {
-            track?.let { Fact(tr("Любимый трек", "Favourite track"), if (L.en) it.en else it.ru) }
+            track?.let { Fact(tr("Любимый трек", "Favourite track"), it) }
             skin?.let { Fact(tr("Любимый скин", "Favourite skin"), if (L.en) it.en else it.ru) }
         }
         Section(tr("Достижения", "Achievements") + "  ${st.achieved.size}/${GameLogic.ACHIEVEMENTS.size}") {

@@ -9,4 +9,4 @@
 | AndroidX, Jetpack Compose, Material 3 (The Android Open Source Project) | [Apache 2.0](app/src/main/res/raw/license_apache.txt) |
 | Kotlin, kotlinx.serialization, kotlinx.coroutines (JetBrains) | [Apache 2.0](app/src/main/res/raw/license_apache.txt) |
 
-Звуки: [SOUND_CREDITS.md](SOUND_CREDITS.md).
+Музыка и звуки: [SOUND_CREDITS.md](SOUND_CREDITS.md).

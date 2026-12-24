@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.annotation.RawRes
 import androidx.compose.runtime.mutableStateOf
 import com.vladislavvest.pumpky.Own
+import com.vladislavvest.pumpky.R
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -78,10 +79,16 @@ class Prefs(ctx: Context) {
     val rules: Rules get() = Rules(pomodoro, pomoWork, pomoBreak, if (music && !muted && musicVolume > 0 && volume > 0) trackId else null)
 }
 
-data class Track(val id: String, val ru: String, val en: String, @RawRes val res: Int)
+data class Track(val id: String, val title: String, @RawRes val res: Int)
 
-/** Встроенная музыка: первая играет по умолчанию. Только записи со свободной лицензией, автор указан в SOUND_CREDITS.md. */
-val TRACKS = listOf<Track>()
+/** Встроенная музыка: первая играет по умолчанию. Авторы и лицензии: res/raw/license_music.txt и SOUND_CREDITS.md. */
+val TRACKS = listOf(
+    Track("darkness", "A Darkness Opus", R.raw.music_darkness),
+    Track("forest", "Dark Forest Theme", R.raw.music_forest),
+    Track("osare", "Osare Unrest", R.raw.music_osare),
+    Track("woods", "The Dark Woods", R.raw.music_woods),
+    Track("nightfall", "Nightfall", R.raw.music_nightfall),
+)
 
 /** Выбранная встроенная мелодия. Если её больше нет, играет первая. */
 fun builtInTrack(id: String): Track? = TRACKS.firstOrNull { it.id == id } ?: TRACKS.firstOrNull()
