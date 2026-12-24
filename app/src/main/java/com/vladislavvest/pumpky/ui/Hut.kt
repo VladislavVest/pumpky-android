@@ -6,12 +6,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.tr
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -55,6 +60,93 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     // куда сейчас сдвинут дом
     private var lean = 0f; private var drop = 0f; private var liftL = 0f; private var liftR = 0f; private var swing = 0f
 
+    // приколы
+    private val witch by lazy { picture(R.drawable.folk_witch) }
+    private val hand by lazy { Sheet(dusky(bitmap(R.drawable.folk_hand)), 0f, 0f, 6, 10) }
+    private val broom by lazy { picture(R.drawable.broom) }
+    private val broomGone by lazy { picture(R.drawable.broom_gone) }
+    private val frogs = listOf(picture(R.drawable.frog1), picture(R.drawable.frog2))
+    private var greenAt = -100f
+    private var handAt = -100f
+    private var handPlace = Offset(300f, 1450f)
+    private var tripAt = -100f
+    private var trip = 0f
+    private var doorAt = -100f
+    private var answer = ""
+    private var sweepAt = -100f
+    private var frogPad = 0
+    private var frogTo = 0
+    private var frogAt = -100f
+    private var clock = 0f
+    private val sweepSoon = Chance(90f, 200f)
+
+    override val tricks = listOf(
+        Trick(tr("Зелёный дым и ведьма из трубы", "Green smoke and a witch from the chimney")) { t, s -> brew(t, s) },
+        Trick(tr("Рука из болота", "The hand from the swamp")) { t, s -> handPlace = Offset(300f, 1470f); wave(t, s) },
+        Trick(tr("Мухоморы: всё плывёт", "Toadstools: everything floats")) { t, s -> swim(t, s) },
+        Trick(tr("Стук в дверь", "Knock on the door")) { t, s -> door(t, s) },
+        Trick(tr("Веник метёт сам", "The broom sweeps by itself")) { t, s -> sweep(t, s) },
+        Trick(tr("Лягушка прыгает", "The frog jumps")) { t, s -> leap(t, s) },
+    )
+
+    private fun brew(t: Float, stage: Stage) {
+        if (t - greenAt in 0f..BREW) return
+        greenAt = t
+        stage.sfx.whisper(); stage.after(2_600) { stage.sfx.gust() }; stage.after(3_600) { stage.sfx.caw(0.5f) }
+    }
+
+    private fun wave(t: Float, stage: Stage) {
+        if (t - handAt in 0f..HAND) return
+        handAt = t
+        stage.sfx.splash(); stage.after(((HAND - 1f) * 1000).toLong()) { stage.sfx.splash() }
+    }
+
+    /** Минуту всё плывёт. Ещё раз по мухомору — отпустило раньше. */
+    private fun swim(t: Float, stage: Stage) {
+        val left = TRIP - (t - tripAt)
+        tripAt = if (left in 2f..TRIP) t - TRIP + 2f else t
+        stage.sfx.portal()
+    }
+
+    private fun door(t: Float, stage: Stage) {
+        if (t - doorAt in 0f..2.6f) return
+        doorAt = t; answer = ANSWERS.filter { it.first != answer && it.second != answer }.random().let { tr(it.first, it.second) }
+        stage.sfx.knock(); stage.after(260) { stage.sfx.knock() }; stage.after(750) { stage.sfx.creak() }
+    }
+
+    private fun sweep(t: Float, stage: Stage) {
+        if (t - sweepAt in 0f..SWEEP) return
+        sweepAt = t
+        repeat(6) { i -> stage.after(1_200L + i * 620) { stage.sfx.rustle() } }
+    }
+
+    private fun leap(t: Float, stage: Stage) {
+        if (t - frogAt in 0f..FROG) return
+        frogPad = frogTo; frogTo = PADS.indices.filter { it != frogPad }.random(); frogAt = t
+        stage.sfx.croak(); stage.after(1_450) { stage.sfx.splash() }
+    }
+
+    /** Рука нарисована при ярком свете, а на болоте ночь: темнее и холоднее. */
+    private fun dusky(b: Bitmap): Bitmap = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888).also { out ->
+        android.graphics.Canvas(out).drawBitmap(b, 0f, 0f, android.graphics.Paint().apply { colorFilter = android.graphics.PorterDuffColorFilter(0xFF8E88A8.toInt(), android.graphics.PorterDuff.Mode.MULTIPLY) })
+    }
+
+    private fun near(p: Offset, c: Offset, r: Float) = (p - c).getDistance() < r
+
+    /** Приколы проверяем раньше дома и воды. */
+    private fun prank(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+        when {
+            p.x in 600f..706f && p.y in 180f..395f -> brew(t, stage)
+            p.x in 298f..398f && p.y in 505f..705f -> door(t, stage)
+            p.x in 405f..488f && p.y in 490f..628f -> sweep(t, stage)
+            near(p, Offset(805f, 1290f), max(82f, minR)) || near(p, Offset(738f, 1370f), max(48f, minR)) || near(p, Offset(840f, 1455f), max(48f, minR)) -> swim(t, stage)
+            t - frogAt !in 0f..FROG && near(p, PADS[frogTo] + Offset(0f, -22f), max(50f, minR)) -> leap(t, stage)
+            p.y in 1300f..1640f && p.x in 60f..590f -> { handPlace = Offset(p.x.coerceIn(170f, 470f), p.y.coerceIn(1370f, 1600f)); wave(t, stage) }
+            else -> return false
+        }
+        return true
+    }
+
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         val sfx = stage.sfx
         look = Offset(((p.x - WINDOW.x) / 300f).coerceIn(-1f, 1f), ((p.y - WINDOW.y) / 300f).coerceIn(-1f, 1f))
@@ -65,6 +157,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
             return Hit.DONE
         }
         if ((p - LAMP).getDistance() < max(52f, minR)) { lampLit = !lampLit; lampKick = t; sfx.light(); return Hit.DONE }
+        if (prank(p, minR, t, stage)) return Hit.DONE
         val onHouse = p.y in 200f..860f && p.x > 340f - (p.y - 200f) * 0.75f && p.x > 170f && p.x < 640f + (p.y - 200f) * 0.75f && p.x < 880f
         val onLegs = p.y in 860f..1190f && p.x in 180f..700f
         if (!onHouse && !onLegs) return Hit.NONE
@@ -110,12 +203,21 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         // пока лапа в воздухе, дом кренится в другую сторону
         dx = lean * b + swing * (py[i] - HOOK_Y) * p.lamp[i] + (liftL - liftR) * 0.15f * (p.footL[i] + p.footR[i])
         dy = drop * b + (px[i] - 500f) / 380f * lean * 0.35f * b - liftL * p.footL[i] - liftR * p.footR[i]
+        if (trip > 0f) {
+            // края держим на месте, чтобы не было видно, где кончается картинка
+            val hold = smooth(px[i] / 90f) * smooth((941f - px[i]) / 90f) * smooth(py[i] / 90f) * smooth((1672f - py[i]) / 90f) * trip
+            dx += hold * (13f * sin(clock * 1.1f + py[i] * 0.011f) + 6f * sin(clock * 1.9f + px[i] * 0.017f))
+            dy += hold * 11f * sin(clock * 0.9f + px[i] * 0.012f + py[i] * 0.005f)
+        }
     }
 
     private fun house(x: Float, y: Float, f: Fit) = f.toScreen(x + lean, y + drop + (x - 500f) / 380f * lean * 0.35f)
 
     override fun DrawScope.draw(f: Fit, t: Float, dt: Float) {
         pose(t)
+        clock = t
+        val high = t - tripAt
+        trip = if (high in 0f..TRIP) smooth(high / 2.5f) * (1f - smooth((high - TRIP + 2f) / 2f)) else 0f
         windowDark += ((if (windowLit) 0f else 1f) - windowDark) * min(1f, dt * 7f)
         lampDark += ((if (lampLit) 0f else 1f) - lampDark) * min(1f, dt * 8f)
         val lamp = max(lampDark, 0.24f * flicker(t, 3.7f))
@@ -126,6 +228,94 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         part(lampOff, f, lamp)
         place(waterOff, f, 114f, 1260f, alpha = lamp)
         if (!windowLit || windowDark > 0.3f) eyes(f, t)
+        broom(f, t, dt)
+        frog(f, t)
+        swampHand(f, t)
+        val b = t - greenAt - 2.4f
+        if (b in 0f..WITCH) {
+            // вылетает из трубы маленькой и проносится мимо луны
+            val u = b / WITCH; val v = u * u * (1.7f - 0.7f * u)
+            val x = 653f - 950f * v; val y = 215f - 45f * sin(v * 3.1f)
+            sprite(witch, f, x, y + 60f + 90f * smooth(u * 2f), 60f + 260f * smooth(u * 1.5f), flip = true, turn = 10f - 14f * u + 4f * sin(t * 2.6f), alpha = smooth(u / 0.08f), tint = NIGHT)
+        }
+        val d = t - doorAt
+        if (d in 0.8f..3.4f) bubble(answer, house(345f, 480f, f), smooth((d - 0.8f) / 0.2f) * (1f - smooth((d - 3.1f) / 0.3f)))
+        if (trip > 0f) rainbow(t)
+    }
+
+    /** Цвета медленно текут по экрану. */
+    private fun DrawScope.rainbow(t: Float) {
+        val shift = (t * 0.09f) % 1f
+        val colors = List(7) { Color.hsv(((it / 6f + shift) % 1f) * 360f, 0.85f, 1f) }
+        val sway = size.width * 0.5f * sin(t * 0.4f)
+        drawRect(Brush.linearGradient(colors, Offset(sway, 0f), Offset(size.width - sway, size.height)), alpha = 0.42f * trip, blendMode = androidx.compose.ui.graphics.BlendMode.Overlay)
+        drawRect(Brush.linearGradient(colors, Offset(size.width, 0f), Offset(0f, size.height)), alpha = 0.10f * trip)
+    }
+
+    private fun DrawScope.broom(f: Fit, t: Float, dt: Float) {
+        if (sweepSoon.due(dt)) sweepAt = t
+        val s = t - sweepAt
+        if (s !in 0f..SWEEP) return
+        val hang = house(447f, 494f, f)
+        val away = smooth(s / 0.25f) * (1f - smooth((s - SWEEP + 0.15f) / 0.15f))
+        drawImage(broomGone, dstOffset = IntOffset((hang.x - 35f * f.k).toInt(), hang.y.toInt()), dstSize = IntSize((70f * f.k).toInt(), (118f * f.k).toInt()), alpha = away)
+        // слетел с гвоздя, метёт крыльцо, вернулся
+        val go = smooth((s - 0.3f) / 0.8f) * (1f - smooth((s - SWEEP + 1.1f) / 0.9f))
+        val beat = sin((s - 1.1f) * 5.06f)
+        val x = 447f + (330f - 447f) * go + 46f * beat * go; val y = 612f + (727f - 612f) * go - 8f * kotlin.math.abs(beat) * go
+        val p = house(x, y, f)
+        sprite(broom, f, (p.x - f.left) / f.k, (p.y - f.top) / f.k, 74f + 22f * go, turn = 24f * beat * go, alpha = away)
+        if (go > 0.9f) repeat(4) { i ->
+            val u = (s * 1.6f + i * 0.25f) % 1f
+            puff(house(x - 40f * beat * u + 12f * i - 18f, 726f - 26f * u, f), (8f + 16f * u) * f.k, i * 80f, 0.32f * (1f - u))
+        }
+    }
+
+    private fun DrawScope.frog(f: Fit, t: Float) {
+        val s = t - frogAt
+        val from = PADS[frogPad]; val to = PADS[frogTo]
+        val flip = if (s in 0f..FROG) to.x < from.x else frogTo % 2 == 1
+        if (s in 0.75f..1.45f) {
+            val u = (s - 0.75f) / 0.7f
+            val c = Offset(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u - 130f * sin(u * 3.1416f))
+            sprite(frogs[1], f, c.x, c.y, 62f, flip = flip, turn = (if (flip) -1f else 1f) * (-30f + 60f * u), tint = SWAMP)
+        } else {
+            val at = if (s in 0f..0.75f) from else to
+            // дышит, а перед прыжком раздувается и приседает
+            val swell = if (s in 0f..0.75f) 1f + 0.10f * sin(s * 26f) * (1f - smooth((s - 0.5f) / 0.1f)) - 0.18f * smooth((s - 0.55f) / 0.15f) else 1f + 0.02f * sin(t * 2.6f)
+            sprite(frogs[0], f, at.x, at.y + 2f, 50f, flip = flip, tint = SWAMP, high = swell)
+        }
+        val r = s - 1.42f
+        if (r in 0f..1.8f) ripple(f, to, r / 1.8f)
+    }
+
+    private fun DrawScope.ripple(f: Fit, at: Offset, u: Float) = repeat(2) { i ->
+        val v = u - i * 0.18f
+        if (v in 0f..1f) {
+            val c = f.toScreen(at.x, at.y); val rx = (40f + 90f * v) * f.k
+            drawOval(Color(0xFFCDBBEF).copy(alpha = 0.35f * (1f - v)), Offset(c.x - rx, c.y - rx * 0.24f), Size(2 * rx, rx * 0.48f), style = androidx.compose.ui.graphics.drawscope.Stroke(2f * f.k))
+        }
+    }
+
+    /** Рука болотника: выныривает, машет и уходит под воду. */
+    private fun DrawScope.swampHand(f: Fit, t: Float) {
+        val s = t - handAt
+        if (s !in 0f..HAND) return
+        val up = smooth(s / 1.1f) * (1f - smooth((s - HAND + 1f) / 0.9f))
+        val k = 0.55f + 0.45f * (handPlace.y - 1370f) / 230f
+        val w = hand.bmp.width.toFloat(); val h = hand.bmp.height.toFloat()
+        val line = h * 0.87f
+        fun DrawScope.arm(alpha: Float, sink: Float) = mesh(hand, f, alpha) { i ->
+            val y = py[i]; val free = smooth((line - y) / line)
+            val bend = free * free * 34f * sin((s - 1f) * 5.2f) * smooth((s - 1f) / 0.4f) * (1f - smooth((s - HAND + 1.3f) / 0.4f))
+            dx = handPlace.x + (px[i] - w / 2 + bend) * k - px[i]
+            dy = handPlace.y + (y - line + sink) * k - y
+        }
+        val water = f.toScreen(0f, handPlace.y).y
+        ripple(f, handPlace, (s / 1.6f) % 1f)
+        // круг воды с кувшинками проступает на месте, рука поднимается из него
+        clipRect(top = water, bottom = size.height, left = 0f, right = size.width) { arm(up, 0f) }
+        clipRect(top = 0f, bottom = water, left = 0f, right = size.width) { arm(1f, line * (1f - up)) }
     }
 
     /** Живой дым из трубы. */
@@ -138,7 +328,11 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
             val c = house(x, 238f - 205f * u, f)
             val r = (13f + 50f * u) * f.k
             val a = 0.34f * smooth(u / 0.10f) * (1f - smooth((u - 0.30f) / 0.70f))
-            puff(c, r, turn + 40f * u * (if (i % 2 == 0) 1 else -1), a)
+            // колдовской дым поднимается от трубы вверх, потом рассеивается
+            val g = t - greenAt
+            val green = if (g in 0f..BREW) smooth((g - u * 1.6f) / 0.5f) * (1f - smooth((g - BREW + 1.8f - u) / 1.2f)) else 0f
+            puff(c, r * (1f + 0.4f * green), turn + 40f * u * (if (i % 2 == 0) 1 else -1), a * (1f - green))
+            if (green > 0f) puff(c, r * (1f + 0.4f * green), turn + 40f * u, a * 1.9f * green, POTION)
         }
     }
 
@@ -174,6 +368,16 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         private val LAMP = Offset(171f, 582f)
         private val EYES = listOf(Offset(629f, 562f), Offset(663f, 571f))
         private const val HOOK_Y = 528f
+        private const val BREW = 9f
+        private const val WITCH = 4.6f
+        private const val HAND = 6f
+        private const val TRIP = 60f
+        private const val SWEEP = 6f
+        private const val FROG = 1.5f
+        private val PADS = listOf(Offset(410f, 1413f), Offset(478f, 1502f), Offset(355f, 1592f))
+        private val POTION = ColorFilter.tint(Color(0xFF6BE04A))
+        private val SWAMP = ColorFilter.tint(Color(0xFF7C779A), androidx.compose.ui.graphics.BlendMode.Modulate)
+        private val ANSWERS = listOf("Кто там?" to "Who's there?", "Никого нет дома!" to "Nobody's home!", "Опять ты?" to "You again?", "Ноги вытирай!" to "Wipe your feet!", "Заходи, если смелый" to "Come in, if you dare")
         private const val DANCE = 3.8f
         /** Когда лапы топают, секунды от начала. */
         private val STOMPS = floatArrayOf(1.15f, 1.87f, 2.55f)

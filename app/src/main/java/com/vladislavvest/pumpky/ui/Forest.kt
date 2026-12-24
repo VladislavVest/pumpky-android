@@ -39,8 +39,11 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.vladislavvest.pumpky.PumpkyApp
+import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.Shape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -131,11 +134,9 @@ private class Flake(i: Int, rnd: Random) {
     val wave = 4f + rnd.nextFloat() * 6f
 }
 
-/** Картинки листиков и лепестков (прозрачный фон, черенок вниз). Пока список пуст, лист рисуется кистью. */
-private val LEAF_ART = intArrayOf()
-private val PETAL_ART = intArrayOf()
-private val leafImages by lazy { LEAF_ART.map(::art) }
-private val petalImages by lazy { PETAL_ART.map(::art) }
+/** Двенадцать листьев от vlad в одном атласе, 4 на 3. Лепестки рисуются кистью. */
+private val leafAtlas by lazy { art(R.drawable.leaves) }
+private const val LEAF_CELL = 112
 private fun art(id: Int): ImageBitmap = ImageBitmap.imageResource(PumpkyApp.instance.resources, id)
 
 /** Искра от костра: поднимается, петляет, мигает и гаснет. */
@@ -179,13 +180,18 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     val prefs = app.prefs
     val clock = rememberForestClock()
     val scope = rememberCoroutineScope()
-    val own = app.own.background
-    val look = app.game.state.look
+    val picture = app.own.background
+    // на проверке приколов поляну выбирает сам прикол
+    val test = if (front) Pranks.test else null
+    val own = if (test?.look != null) null else picture
+    val look = test?.look ?: app.game.state.look
     val living = remember(own != null, look) { if (own == null) app.own.living(look) else null }
+    val courier = remember { Courier(app.resources) }
     val stage = remember {
         object : Stage {
             override val sfx get() = app.sfx
             override fun achieve(key: String) = app.game.achieve(key)
+            override fun say(text: String) = app.game.say(text)
             override fun after(ms: Long, f: () -> Unit) { scope.launch { delay(ms); f() } }
         }
     }
@@ -204,6 +210,25 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     var last by remember { mutableFloatStateOf(0f) }
     var livingLast by remember { mutableFloatStateOf(0f) }
     var ghost by remember { mutableStateOf<Ghost?>(null) }
+    var whirlAt by remember { mutableFloatStateOf(-100f) }
+    var tollAt by remember { mutableFloatStateOf(-1000f) }
+    fun callGhost() { ghost = Ghost.next(app.resources, app.game.world.stats.ghosts).also { g -> app.game.metGhost(g.met.map { it.name }) } }
+
+    if (front) {
+        val calls = remember { Triple(Pranks.courier, Pranks.shaken, Pranks.midnight) }
+        LaunchedEffect(Pranks.courier) { if (Pranks.courier != calls.first) courier.call() }
+        LaunchedEffect(Pranks.shaken) { if (Pranks.shaken != calls.second) { whirlAt = clock(); app.sfx.gust(); delay(900); app.sfx.gust(); delay(3_200); app.sfx.rustle() } }
+        LaunchedEffect(Pranks.midnight) { if (Pranks.midnight != calls.third) { tollAt = clock(); repeat(BELLS) { app.sfx.bell(); delay((BELL_GAP * 1000).toLong()) } } }
+        ShakeListener { Pranks.shaken++ }
+        MidnightWatch()
+        LaunchedEffect(test, Pranks.again) { if (test != null) { delay(900); test.run(living, clock(), stage) } }
+        LaunchedEffect(living) {
+            living?.touchedAt = clock()
+            (living as? MillScene)?.let { mill ->
+                mill.arrive(Snowman.step(prefs.snowman) { prefs.snowman = it }, java.time.LocalTime.now().hour.let { it >= 22 || it < 6 })
+            }
+        }
+    }
 
     LaunchedEffect(prefs.rain, prefs.snow, prefs.leaves, prefs.sparks) {
         if (front && prefs.rain > 0 && prefs.snow > 0 && prefs.leaves > 0 && prefs.sparks > 0) app.game.achieve("elements")
@@ -212,7 +237,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
 
     Box(
         modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap, own, living) {
-            detectTapGestures { p ->
+            detectTapGestures(onLongPress = { p ->
+                val f = living?.fit(Size(size.width.toFloat(), size.height.toFloat()))
+                if (f != null) living.hold(f.toImage(p), 26.dp2px(density) / f.k, clock(), stage)
+            }) { p ->
                 val t = clock()
                 val near = flies.minByOrNull { hypot(it.pos.x - p.x, it.pos.y - p.y) }
                 val screen = Size(size.width.toFloat(), size.height.toFloat())
@@ -233,7 +261,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                     if (own == null && r > 0f && hypot(moon.x - p.x, moon.y - p.y) < maxOf(r * 1.2f, 30.dp2px(density))) {
                         strike()
                         // пасхалка: три быстрых нажатия на луну
-                        if (moonTaps.hit(t)) { ghost = Ghost.next(app.resources).also { app.game.metGhost(it.haunt.name) } }
+                        if (moonTaps.hit(t)) { callGhost() }
                     } else {
                         val f = living?.fit(screen)
                         when (if (f == null) Hit.NONE else living.tap(f.toImage(p), 26.dp2px(density) / f.k, t, stage)) {
@@ -244,6 +272,24 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                     }
                 }
             }
+        }.pointerInput(living) {
+            // провели пальцем по лесу; список карточек свои движения забирает себе
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                living?.touchedAt = clock()
+                var to = down.position
+                var moved = false
+                while (true) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (c.isConsumed) { moved = false; break }
+                    if (!c.pressed) break
+                    to = c.position
+                    if (!moved && (to - down.position).getDistance() > viewConfiguration.touchSlop * 1.5f) moved = true
+                    if (moved) c.consume()
+                }
+                val f = living?.fit(Size(size.width.toFloat(), size.height.toFloat()))
+                if (moved && f != null) living.swipe(f.toImage(down.position), f.toImage(to), clock(), stage)
+            }
         }
     ) {
         if (living == null) Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -251,7 +297,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
             val t = clock()
             living?.run { draw(fit(size), t, (t - livingLast).coerceIn(0f, 0.1f)) }
             livingLast = t
-            if (own == null) { moonGlow(t, living); mist(t) }
+            if (own == null) { moonGlow(t, living, toll(t - tollAt)); mist(t) }
             bolt?.run { drawBolt(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) }
             snow.forEach { if (!it.near || !front) flake(it, t) }
             leaves.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, LEAF_COLORS) }
@@ -271,17 +317,21 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 snow.forEach { if (it.near) flake(it, t) }
                 sparks.forEach { if (it.i % 2 == 0) spark(it, t) }
             }
-            if (front) living?.run { front(fit(size), t, stage) }
+            if (front) {
+                living?.run { front(fit(size), t, stage) }
+                courier.run { draw(t, stage, living?.ravenHome == true, (living?.fit(size) ?: Fit(size, IMG_W, IMG_H)).k) }
+                whirl(t - whirlAt)
+            }
             flies.forEach { fly(it, t, dt) }
             if (raining && front) { rain.step(minOf(dt, 0.05f), size.width / density, size.height / density, prefs.rain); rain.run { draw(t, drops) } }
         }
         // кого-то можно поймать прямо поверх карточек
-        if (front && living?.hasFlyer == true) {
+        if (front) {
             val half = with(LocalDensity.current) { FLYER.toPx() / 2 }
             Box(Modifier.offset {
                 clock()
-                living.flyer?.let { IntOffset((it.x - half).toInt(), (it.y - half).toInt()) } ?: IntOffset(-9999, -9999)
-            }.size(FLYER).pointerInput(living) { detectTapGestures { living.catchFlyer(clock(), stage) } })
+                courier.at?.let { IntOffset((it.x - half).toInt(), (it.y - half).toInt()) } ?: IntOffset(-9999, -9999)
+            }.size(FLYER).pointerInput(courier) { detectTapGestures { courier.catch(stage) } })
         }
         ghost?.let { g -> key(g) { GhostVisit(g, clock) { if (ghost === g) ghost = null } } }
         if (bolt != null) Canvas(Modifier.fillMaxSize()) { val t = clock(); bolt?.run { drawFlash(t) } }
@@ -293,13 +343,15 @@ private val FLYER = 132.dp
 
 private fun Int.dp2px(density: Float) = this * density
 
-private fun DrawScope.moonGlow(t: Float, living: Living?) {
+/** [flash] 0..1 — луна вспыхивает на ударе часов. */
+private fun DrawScope.moonGlow(t: Float, living: Living?, flash: Float) {
     val (c, r) = moonAt(size, living)
     if (r <= 0f) return
     val (near, far) = living?.moonLight ?: (Color(0xFFFFF6CC) to Color(0xFFF8D47A))
     val b = 0.5f - 0.5f * cos(t * 2 * PI.toFloat() / 7f)
     val rad = r * (1.55f + 0.5f * b)
     drawCircle(Brush.radialGradient(listOf(near.copy(alpha = 0.12f + 0.2f * b), far.copy(alpha = 0.06f + 0.08f * b), Color.Transparent), c, rad), rad, c)
+    if (flash > 0.01f) { val w = r * 4.2f; drawCircle(Brush.radialGradient(listOf(near.copy(alpha = 0.75f * flash), far.copy(alpha = 0.26f * flash), Color.Transparent), c, w), w, c) }
 }
 
 private fun DrawScope.mist(t: Float) {
@@ -317,6 +369,15 @@ private fun DrawScope.mist(t: Float) {
     cloud(0.50f + 0.12f * b, 0.95f, 0.75f, 0.11f, Color(0xFFD7EAFC), 0.05f + 0.09f * a)
 }
 
+/** Один из двенадцати листьев, середина в нуле. */
+internal fun DrawScope.leafPicture(i: Int, d: Float, alpha: Float) {
+    val n = i.mod(12)
+    drawImage(
+        leafAtlas, IntOffset(n % 4 * LEAF_CELL, n / 4 * LEAF_CELL), IntSize(LEAF_CELL, LEAF_CELL),
+        IntOffset((-d / 2).toInt(), (-d / 2).toInt()), IntSize(d.toInt(), d.toInt()), alpha = alpha.coerceIn(0f, 1f),
+    )
+}
+
 private fun DrawScope.leaf(l: Leaf, t: Float, colors: Pair<Color, Color>) {
     if (t < l.delay) return
     val u = ((t - l.delay) / l.dur) % 1f
@@ -324,16 +385,11 @@ private fun DrawScope.leaf(l: Leaf, t: Float, colors: Pair<Color, Color>) {
     val x = (l.x + l.sway * sin(u * 9f)) * size.width
     val y = -0.02f * size.height + u * size.height * 1.02f
     val r = l.size * density / 2
-    val images = if (colors === LEAF_COLORS) leafImages else petalImages
-    if (images.isNotEmpty()) {
-        val img = images[l.i % images.size]
-        val h = r * 2.6f; val w = h * img.width / img.height
+    if (colors === LEAF_COLORS) {
         translate(x, y) {
             // качается в воздухе: то ребром, то плашмя
             rotate(l.spin * (u * 380f + 28f * sin(u * 17f)), Offset.Zero) {
-                scale(0.35f + 0.65f * kotlin.math.abs(cos(u * 11f + l.i)), 1f, Offset.Zero) {
-                    drawImage(img, dstOffset = IntOffset((-w / 2).toInt(), (-h / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()), alpha = a)
-                }
+                scale(0.35f + 0.65f * kotlin.math.abs(cos(u * 11f + l.i)), 1f, Offset.Zero) { leafPicture(l.i, r * 3.1f, a) }
             }
         }
         return
@@ -409,27 +465,58 @@ private fun DrawScope.fly(f: Firefly, t: Float, dt: Float) {
 
 // ---------- Брызги тыквы, искры, комбо ----------
 
-class Burst(val center: Offset, val splat: com.vladislavvest.pumpky.data.Splat, val golden: Boolean, val combo: Int, power: Int) {
-    class Bit(val dx: Float, val dy: Float, val size: Float, val color: Color, val rot: Float, val dur: Float, val sq: Float)
+/** Куски в атласе splat.webp, 5 на 4: осколки, семечки, мякоть, сок, потом приметы разных тыкв. */
+private object Bits {
+    const val CELL = 96; const val COLS = 5
+    val SHARDS = listOf(0, 1, 2, 3, 4)
+    const val SEED = 5; const val SEEDS = 6; const val PULP = 7; const val JUICE = 8
+    const val PURPLE = 10; const val SLIME = 11; const val ICE = 12; const val COAL = 13; const val MOSS = 14
+    const val MUSHROOM = 15; const val FUR = 16; const val BALL = 17; const val STAR = 18; const val SNOW = 19
+
+    /** Из чего состоит каждая тыква. Чаще встречается в списке — больше летит. */
+    val OF = mapOf(
+        "classic" to SHARDS + listOf(SEED, SEED, SEED, SEEDS, PULP, PULP, JUICE, JUICE),
+        "jack" to SHARDS + listOf(SEED, SEED, SEEDS, PULP, PULP, JUICE, JUICE, JUICE),
+        "witch" to listOf(PURPLE, PURPLE, PURPLE, PURPLE, SLIME, SLIME, SLIME, SEED, SEED, PULP),
+        "ghost" to listOf(ICE, ICE, ICE, ICE, SNOW, ICE, SEED),
+        "ember" to listOf(COAL, COAL, COAL, COAL, 0, 3, JUICE, JUICE),
+        "moss" to listOf(MOSS, MOSS, MOSS, MOSS, MUSHROOM, 1, 4, SEED, SEED, PULP),
+        "santa" to listOf(FUR, FUR, FUR, 0, 2, 3, SEED, SEED, SNOW, SNOW, PULP),
+        "tree" to listOf(BALL, BALL, STAR, STAR, MOSS, MOSS, 1, 2, SEED, JUICE),
+        "snow" to listOf(SNOW, SNOW, SNOW, SNOW, ICE, BALL),
+    )
+
+    /** Размер в dp: семечки мелкие, осколки покрупнее. */
+    fun size(i: Int): Float = when (i) { in SHARDS -> 25f; SEED -> 11f; SEEDS -> 17f; PULP -> 21f; JUICE, SLIME -> 14f; PURPLE, ICE, COAL -> 21f; MOSS, FUR -> 23f; MUSHROOM -> 23f; BALL, STAR -> 18f; else -> 17f }
+}
+
+private val bitsAtlas by lazy { art(R.drawable.splat) }
+
+/** Тыква лопнула: куски разлетаются, крутятся и падают, вместе с ними брызжет сок. */
+class Burst(val center: Offset, val splat: com.vladislavvest.pumpky.data.Splat, val golden: Boolean, val combo: Int, power: Int, skin: String = "classic") {
+    /** [vx], [vy] — толчок, dp в секунду. [cell] < 0 — просто капля цвета [color]. */
+    class Bit(val cell: Int, val vx: Float, val vy: Float, val size: Float, val color: Color, val rot: Float, val spin: Float, val dur: Float)
 
     var start = -1f
     val pw = minOf(10, power + (combo - 1).coerceAtLeast(0) * 2)
     val bits = run {
-        val n = 13 + (pw - 1) * 5
-        val spread = splat.spread * (1 + (pw - 1) * 0.34f) * 0.72f
-        val dur = splat.seconds + (pw - 1) * 0.08f
-        List(n) { i ->
-            val ang = 2 * PI.toFloat() * i / n + Random.nextFloat() * 0.55f - 0.275f
-            val dist = spread * 0.58f + Random.nextFloat() * spread * 0.95f
-            Bit(
-                cos(ang) * dist, sin(ang) * dist - (6 + (pw - 1) * 2.2f),
-                (if (i % 7 == 0) 8f else 8f + Random.nextFloat() * 11f) * (1 + (pw - 1) * 0.1f) * 0.8f,
-                Color(if (i % 7 == 0) splat.accent else splat.colors[i % splat.colors.size]),
-                Random.nextFloat() * 180f, dur + Random.nextFloat() * 0.6f - 0.3f, 0.72f + Random.nextFloat() * 0.28f,
+        val kinds = Bits.OF[skin] ?: Bits.OF.getValue("classic")
+        val n = 11 + (pw - 1) * 3
+        val push = splat.spread / 52f * (1 + (pw - 1) * 0.10f)
+        fun bit(i: Int, count: Int, cell: Int): Bit {
+            val ang = 2 * PI.toFloat() * i / count + Random.nextFloat() * 0.6f
+            val v = (70f + Random.nextFloat() * 165f) * push
+            return Bit(
+                cell, cos(ang) * v, sin(ang) * v * 0.75f - (95f + Random.nextFloat() * 110f) * push,
+                (if (cell >= 0) Bits.size(cell) * (0.75f + Random.nextFloat() * 0.5f) else 3f + Random.nextFloat() * 5f) * (1 + (pw - 1) * 0.04f),
+                Color(if (i % 5 == 0) splat.accent else splat.colors[i % splat.colors.size]),
+                Random.nextFloat() * 360f, (Random.nextFloat() - 0.5f) * 900f, 1.15f + Random.nextFloat() * 0.6f,
             )
         }
+        // сначала капли, куски поверх них
+        List(n) { bit(it, n, -1) } + List(n) { bit(it, n, kinds[(it + combo) % kinds.size]) }
     }
-    val life = splat.seconds + 1.2f
+    val life = 2.2f
 }
 
 /** Слой эффектов поверх всего. Рисует, только пока есть что рисовать. */
@@ -448,12 +535,18 @@ fun BurstLayer(bursts: MutableList<Burst>, modifier: Modifier = Modifier) {
             b.bits.forEach { bit ->
                 val u = dt / bit.dur
                 if (u >= 1f) return@forEach
-                val fly = 1f - (1f - (u / 0.18f).coerceAtMost(1f)).let { it * it * it }
-                val sink = if (u > 0.18f) (u - 0.18f) / 0.82f * 12f else 0f
-                val alpha = if (u < 0.65f) 0.97f else 0.97f * (1f - (u - 0.65f) / 0.35f)
-                val r = bit.size * density / 2 * (0.3f + 0.7f * fly) * (if (u > 0.65f) 1f - 0.35f * (u - 0.65f) / 0.35f else 1f)
-                val c = b.center + Offset(bit.dx * fly * density, (bit.dy * fly + sink) * density)
-                rotate(bit.rot, c) { drawOval(bit.color.copy(alpha = alpha.coerceIn(0f, 1f)), Offset(c.x - r, c.y - r * bit.sq), Size(r * 2, r * 2 * bit.sq)) }
+                // воздух тормозит, земля тянет вниз
+                val slow = (1f - kotlin.math.exp(-2.2f * dt)) / 2.2f
+                val c = b.center + Offset(bit.vx * slow, bit.vy * slow + 0.5f * 620f * dt * dt) * density
+                val alpha = (1f - smooth((u - 0.72f) / 0.28f)) * 0.98f
+                val d = bit.size * density * (0.45f + 0.55f * smooth(dt / 0.10f))
+                rotate(bit.rot + bit.spin * dt * (1f - 0.25f * u), c) {
+                    if (bit.cell < 0) drawOval(bit.color.copy(alpha = alpha), Offset(c.x - d / 2, c.y - d * 0.36f), Size(d, d * 0.72f))
+                    else drawImage(
+                        bitsAtlas, IntOffset(bit.cell % Bits.COLS * Bits.CELL, bit.cell / Bits.COLS * Bits.CELL), IntSize(Bits.CELL, Bits.CELL),
+                        IntOffset((c.x - d / 2).toInt(), (c.y - d / 2).toInt()), IntSize(d.toInt(), d.toInt()), alpha = alpha, colorFilter = if (b.golden) GOLD else null,
+                    )
+                }
             }
             if (b.golden && dt < 1.4f) repeat(14) { i ->
                 val e = 1f - (1f - dt / 1.4f).let { it * it }

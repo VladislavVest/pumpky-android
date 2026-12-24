@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Значок уведомлений: тыква одним цветом, глаза и рот прорезаны -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
-        android:pathData="M12,6 C17.5,4.6 22,8 22,13.5 C22,18.5 18.5,21.5 12,21.5 C5.500,21.5 2,18.5 2,13.5 C2,8 6.5,4.6 12,6 Z M6.500,13 L9.800,13 L8.200,10 Z M14.200,13 L17.500,13 L15.800,10 Z M6.500,15.500 L9,17.200 L10.500,15.800 L12,17.600 L13.500,15.800 L15,17.200 L17.500,15.500 L15.200,19 L8.800,19 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M11,5.500 C11,3.500 12,2 14,2 L14,3.600 C13,3.600 12.800,4.500 12.900,5.500 Z" />
-</vector>

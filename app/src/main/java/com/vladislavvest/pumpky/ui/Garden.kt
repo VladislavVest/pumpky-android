@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +57,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -94,7 +94,7 @@ val Digits = TextStyle(fontFamily = Comfortaa, fontWeight = FontWeight(700), fon
 private class Combo(val at: Offset, val n: Int)
 
 @Composable
-fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean = false) {
+fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean = false, openPranks: () -> Unit = {}) {
     val app = PumpkyApp.instance
     val game = app.game
     val prefs = app.prefs
@@ -118,16 +118,36 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
 
     BackHandler(zen) { zen = false }
 
+    // проверка приколов: своя поляна, без карточек, если они мешают смотреть
+    val test = Pranks.test
+    LaunchedEffect(test) { zen = test?.zen == true }
+    BackHandler(test != null) { openPranks() }
+
+    // у новогодней тыквы ворон раз в несколько минут снимает шапку
+    var robbed by remember { mutableStateOf<Int?>(null) }
+    val asked = remember { Pranks.steal }
+    LaunchedEffect(prefs.skin, robbed == null, Pranks.steal) {
+        if (robbed != null) return@LaunchedEffect
+        val now = Pranks.steal != asked && Pranks.santa
+        if (!now && prefs.skin != "santa") return@LaunchedEffect
+        delay(if (now) 300L else 90_000L + kotlin.random.Random.nextLong(210_000))
+        val free = game.state.pumpkins.filter { !it.popped && places[it.id]?.takeIf { c -> c.isAttached }?.boundsInRoot()?.let { b -> b.height > 0 } == true }
+        // вслепую шапки не крадут: ворона должно быть видно
+        if (!zen && !trash.dragging) robbed = free.randomOrNull()?.id
+    }
+    var boo by remember { mutableStateOf<Int?>(null) }
+
     LaunchedEffect(Unit) {
         game.fx.collect { fx ->
             when (fx) {
                 is Game.Fx.Toast -> toast = fx.text
                 is Game.Fx.Grown -> grown = fx.id
                 Game.Fx.Bats -> bats = true
+                is Game.Fx.Boo -> boo = fx.id
                 is Game.Fx.Popped -> {
                     val at = places[fx.id]?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: return@collect
                     val splat = if (fx.golden) GOLDEN_SPLAT else SKINS.skin(prefs.skin).splat
-                    bursts += Burst(at, splat, fx.golden, fx.combo, prefs.popPower)
+                    bursts += Burst(at, splat, fx.golden, fx.combo, prefs.popPower, prefs.skin)
                     if (fx.combo >= 2) combos[System.nanoTime()] = Combo(at, fx.combo)
                 }
             }
@@ -156,14 +176,14 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         if (s.allPopped && !s.summaryShown) { delay(2200); game.summaryShown(); summary = true }
     }
 
-    ForestScene(dim = if (zen) 0f else 0.18f, onTap = { if (zen) zen = false }) {
+    ForestScene(dim = if (zen) 0f else 0.18f, onTap = { if (zen && test == null) zen = false }) {
         AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 GladeTabs { gladesOpen = true }
                 TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Нажми на экран, чтобы вернуться", "Just the forest. Tap the screen to return") })
                 BreakBar()
                 Grid(
-                    Modifier.weight(1f), hiding, places, trash, grown, { grown = null },
+                    Modifier.weight(1f), hiding, places, trash, grown, { grown = null }, boo, { boo = null },
                     onPumpkin = { p ->
                         if (!p.popped) {
                             if (prefs.hidePopped) hiding[p.id] = true
@@ -183,6 +203,10 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         BurstLayer(bursts)
         combos.forEach { (key, c) -> androidx.compose.runtime.key(key) { ComboLabel(c) { combos.remove(key) } } }
         if (bats) Bats { bats = false }
+        robbed?.let { id ->
+            HatThief(id, { places[id]?.takeIf { it.isAttached && !zen }?.let { androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) } }) { robbed = null }
+        }
+        if (test != null) TestBar(test, Modifier.align(Alignment.TopCenter).statusBarsPadding(), openPranks)
 
         if (trash.dragging) TrashCorner(trash, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 10.dp, bottom = 6.dp))
 
@@ -221,6 +245,16 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     editing?.let { id -> s.pumpkins.firstOrNull { it.id == id }?.let { EditDialog(it) { editing = null } } }
     if (summary) SummaryDialog(onStay = { summary = false }, onNew = { summary = false; game.clearSession() })
     SignalDialogs()
+}
+
+/** Сверху на проверке прикола: как называется, повторить, назад к списку. */
+@Composable
+private fun TestBar(test: Pranks.Test, modifier: Modifier, back: () -> Unit) {
+    Row(modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RoundButton("‹", Modifier.semantics { contentDescription = tr("К списку", "To the list") }, onClick = back)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Pill { Text(test.name, style = MaterialTheme.typography.labelSmall, color = Pal.Gold, textAlign = TextAlign.Center) } }
+        RoundButton("↻", Modifier.semantics { contentDescription = tr("Ещё раз", "Again") }) { Pranks.again++ }
+    }
 }
 
 @Composable
@@ -263,7 +297,7 @@ private fun TrashCorner(s: TrashState, modifier: Modifier) {
             .border(1.5.dp, if (s.over) Color(0xFFFECACA) else Pal.Red, shape).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("🗑️", fontSize = 24.sp)
+        Ico("🗑", 40.dp)
         Text(if (s.over) tr("Отпусти", "Release") else tr("Удалить", "Delete"), style = MaterialTheme.typography.labelMedium, color = Color(0xFFFEE2E2))
     }
 }
@@ -328,7 +362,7 @@ private fun IconBtn(icon: String, label: String, onClick: () -> Unit) {
         Modifier.clip(RoundedCornerShape(10.dp)).clickable { PumpkyApp.instance.sfx.click(); onClick() }.semantics { contentDescription = label }
             .heightIn(min = 44.dp).padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(icon, fontSize = 18.sp) }
+    ) { Ico(icon, 27.dp) }
 }
 
 @Composable
@@ -368,7 +402,7 @@ private fun BottomBar(onTimer: () -> Unit, openStats: () -> Unit, openMenu: () -
         NavBtn("🎯", tr("Фокус", "Focus"), m, app.prefs.focus) { app.prefs.focus = !app.prefs.focus }
         val left = s.alarmAt?.let { GameLogic.short((it - app.game.now + 999).coerceAtLeast(0)) }
         NavBtn("⏱️", left ?: tr("Таймер", "Timer"), m, left != null, onTimer)
-        NavBtn("＋", tr("Тыква", "Pumpkin"), m, false) { app.game.add() }
+        NavBtn("➕", tr("Тыква", "Pumpkin"), m, false) { app.game.add() }
         NavBtn("📊", tr("Статы", "Stats"), m, false, openStats)
         NavBtn("⚙️", tr("Меню", "Menu"), m, false, openMenu)
     }
@@ -381,7 +415,7 @@ private fun NavBtn(icon: String, label: String, modifier: Modifier, active: Bool
             .clickable { PumpkyApp.instance.sfx.click(); onClick() }.padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(icon, fontSize = 18.sp, color = Pal.Orange, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Ico(icon, 28.dp)
         Text(label, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = if (active) Pal.Gold else Pal.Soft, maxLines = 1)
     }
 }
@@ -401,7 +435,7 @@ private fun BreakBar() {
 
 @Composable
 private fun Grid(
-    modifier: Modifier, hiding: MutableMap<Int, Boolean>, places: HashMap<Int, LayoutCoordinates>, trash: TrashState, grown: Int?, onGrown: () -> Unit,
+    modifier: Modifier, hiding: MutableMap<Int, Boolean>, places: HashMap<Int, LayoutCoordinates>, trash: TrashState, grown: Int?, onGrown: () -> Unit, boo: Int?, onBooed: () -> Unit,
     onPumpkin: (Pumpkin) -> Unit, onEdit: (Int) -> Unit,
 ) {
     val app = PumpkyApp.instance
@@ -481,7 +515,7 @@ private fun Grid(
                     scaleX = 1.05f; scaleY = 1.05f
                 } else Modifier.animateItem()),
                 hidingNow = hiding[p.id] == true, onHidden = { hiding.remove(p.id) },
-                grow = grown == p.id, onGrown = onGrown,
+                grow = grown == p.id, onGrown = onGrown, boo = boo == p.id, onBooed = onBooed,
                 onPlace = { places[p.id] = it }, clock = clock,
                 // отпустили после перетаскивания — это не нажатие
                 onPumpkin = { if (dragId == null) tap(p) }, onTimer = { if (dragId == null) { app.sfx.click(); game.toggle(p.id) } },
@@ -494,18 +528,22 @@ private fun Grid(
 @Composable
 private fun PumpkinCard(
     p: Pumpkin, title: String, placeholder: Boolean, dimmed: Boolean, dragged: Boolean, modifier: Modifier,
-    hidingNow: Boolean, onHidden: () -> Unit, grow: Boolean, onGrown: () -> Unit, onPlace: (LayoutCoordinates) -> Unit,
+    hidingNow: Boolean, onHidden: () -> Unit, grow: Boolean, onGrown: () -> Unit, boo: Boolean, onBooed: () -> Unit, onPlace: (LayoutCoordinates) -> Unit,
     clock: () -> Float, onPumpkin: () -> Unit, onTimer: () -> Unit, onTitle: () -> Unit,
 ) {
     val app = PumpkyApp.instance
     val game = app.game
-    val skin = SKINS.skin(app.prefs.skin)
+    val look = if (Pranks.santa) "santa" else app.prefs.skin
+    val skin = SKINS.skin(if (Pranks.hatless == p.id && look == "santa" && !p.popped) "jack" else look)
     val seed = p.id
     val pop = remember { Animatable(1f) }
     val fade = remember { Animatable(1f) }
     LaunchedEffect(grow) {
         if (grow) { pop.snapTo(0.35f); pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)); onGrown() }
     }
+    // «Бу»: тыква подпрыгивает и ещё немного дрожит
+    val fright = remember { Animatable(0f) }
+    LaunchedEffect(boo) { if (boo) { delay(250); fright.snapTo(0f); fright.animateTo(1f, androidx.compose.animation.core.tween(1500, easing = androidx.compose.animation.core.LinearEasing)); fright.snapTo(0f); onBooed() } }
     LaunchedEffect(hidingNow, p.popped) {
         if (hidingNow && p.popped) { delay(1700); fade.animateTo(0f, androidx.compose.animation.core.tween(600)); onHidden() } else fade.snapTo(1f)
     }
@@ -522,7 +560,16 @@ private fun PumpkinCard(
         PumpkinPicture(
             p, skin, grow = if (p.popped) 0f else (ms.toFloat() / GameLogic.CANDLE_MS).coerceIn(0f, 1f), candle = !p.popped && ms >= GameLogic.CANDLE_MS,
             modifier = Modifier.fillMaxWidth().height(74.dp).onGloballyPositioned(onPlace)
-                .graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = if (p.popped) 0.75f else 1f }
+                .graphicsLayer {
+                    val b = fright.value
+                    val jump = if (b in 0.001f..0.36f) sin(b / 0.36f * PI.toFloat()) else 0f
+                    val shiver = if (b > 0.36f) sin(b * 150f) * (1f - b) else 0f
+                    // перед прыжком вытянулась, приземлилась и сплющилась
+                    val squash = if (b in 0.36f..0.5f) sin((b - 0.36f) / 0.14f * PI.toFloat()) * 0.14f else -0.12f * jump
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, if (b > 0f) 0.95f else 0.5f)
+                    translationY = -30.dp.toPx() * jump; translationX = 5.dp.toPx() * shiver
+                    scaleX = pop.value * (1f + squash); scaleY = pop.value * (1f - squash); alpha = if (p.popped) 0.75f else 1f
+                }
                 .clickable(quiet, null, onClick = onPumpkin)
                 .semantics { contentDescription = if (p.popped) tr("Посадить заново: ", "Replant: ") + title else tr("Лопнуть: ", "Pop: ") + title },
             angle = { val per = 3f + (seed % 5) * 0.35f; 2.5f * sin(2 * PI.toFloat() * (clock() / per + (seed % 7) * 0.13f)) },

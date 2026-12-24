@@ -13,8 +13,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.tr
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -40,12 +42,71 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
         smooth((y - top) / 330f) * smooth((x - 162f) / 34f) * smooth((358f - x) / 34f) * smooth((858f - y) / 34f)
     }
 
-    private var angle = 0.0
-    private var spin = IDLE
     private var windowAt = -100f
     private var blow = -100f
     private var walkAt = -100f
     private val steps = Taps(3)
+
+    private var angle = 0.0
+    private var spin = IDLE
+
+    // приколы
+    private val snowman by lazy { picture(R.drawable.folk_snowman) }
+    private val clump by lazy { picture(R.drawable.splat) }
+    private val shoves = Taps(5, within = 6f)
+    private var tornAt = -100f
+    private var tornAngle = 0.0
+    private var tornSpin = 0f
+    private val wing = android.graphics.Path().apply { moveTo(256f, 256f); lineTo(150f, 0f); lineTo(330f, 0f); close() }
+    private val flying = Matrix()
+    private var ballAt = -100f
+    private var ballFrom = Offset(300f, 1500f)
+    private var signAt = -100f
+    private var smokeAt = -100f
+    private var crumbled = -100f
+    private val signSoon = Chance(80f, 170f)
+    private var night = false
+
+    /** Где стоит снеговик: с каждым приходом на поляну всё ближе. 0 — ещё нет. */
+    private var snow: Int = 0
+
+    /** Поляну открыли заново. [near] — какой шаг снеговик сделал в этот раз. */
+    fun arrive(near: Int, dark: Boolean) { snow = near; night = dark; crumbled = -100f }
+
+    override val tricks = listOf(
+        Trick(tr("Лопасть отрывается и улетает", "A blade breaks off and flies away")) { t, s -> tear(t, s) },
+        Trick(tr("Снеговик подходит ближе (жми ещё)", "The snowman comes closer (tap again)")) { _, s -> snow = snow % SNOWMEN.size + 1; crumbled = -100f; s.sfx.snow(0.5f) },
+        Trick(tr("Снежок в экран", "Snowball at the screen")) { t, s -> ballFrom = Offset(330f, 1450f); snowball(t, s) },
+        Trick(tr("Дым из трубы пустого дома", "Smoke from the empty house")) { t, _ -> smokeAt = t },
+        Trick(tr("Надпись «Уходи»", "The sign says «Go away»")) { t, s -> sign(t, s) },
+        Trick(tr("Следы идут к тебе", "Footprints come to you")) { t, s -> walk(t, s) },
+    )
+
+    private fun tear(t: Float, stage: Stage) {
+        if (t - tornAt in 0f..TORN) return
+        tornAt = t; tornAngle = angle; tornSpin = spin.coerceAtLeast(1.4f)
+        stage.sfx.stomp(); stage.sfx.creak(); stage.after(250) { stage.sfx.gust() }; stage.after(1_500) { stage.sfx.gust() }
+    }
+
+    private fun snowball(t: Float, stage: Stage) {
+        if (t - ballAt in 0f..1.2f) return
+        ballAt = t
+        stage.sfx.snow(0.7f); stage.after((THROW * 1000).toLong()) { stage.sfx.thud() }
+    }
+
+    private fun sign(t: Float, stage: Stage?) {
+        if (t - signAt in 0f..SIGN) return
+        signAt = t
+        stage?.run { sfx.knock(); after(5_200) { sfx.knock() } }
+    }
+
+    private fun walk(t: Float, stage: Stage) {
+        val sfx = stage.sfx
+        walkAt = t + 0.7f
+        PATH.forEachIndexed { i, _ -> stage.after(((0.7f + i * PACE) * 1000).toLong()) { sfx.snow(0.15f + 0.75f * i / PATH.size) } }
+        stage.after(((0.7f + PATH.size * PACE + 0.5f) * 1000).toLong()) { sfx.breath() }
+        stage.after(((0.7f + PATH.size * PACE + 1.4f) * 1000).toLong()) { stage.achieve("mill_steps") }
+    }
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         val sfx = stage.sfx
@@ -58,20 +119,22 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
             }
             return Hit.DONE
         }
-        if (p.x in 575f..880f && p.y in 385f..745f) { spin = min(3.4f, spin + 1.7f); sfx.creak(); return Hit.DONE }
+        if (p.x in 575f..880f && p.y in 385f..745f) { spin = min(3.4f, spin + 1.7f); sfx.creak(); if (shoves.hit(t)) tear(t, stage); return Hit.DONE }
         if (p.x in 180f..345f && p.y in 445f..840f) { blow = t; sfx.gust(); return Hit.DONE }
+        SNOWMEN.getOrNull(snow - 1)?.let { m ->
+            if (crumbled < 0f && kotlin.math.abs(p.x - m.x) < m.w * 0.36f && p.y in m.y - m.w * 0.95f..m.y) { crumbled = t; stage.sfx.thud(); return Hit.DONE }
+        }
+        if (p.x in 600f..860f && p.y in 810f..1000f) { sign(t, stage); return Hit.DONE }
         val onSnow = p.y > 1010f && p.x > 300f + max(0f, 1330f - p.y) * 0.45f && p.x < 740f - max(0f, p.y - 1420f) * 0.8f
         if (onSnow) {
             if (t - walkAt in 0f..WALK) return Hit.DONE
             sfx.snow(0.35f)
             if (steps.hit(t)) {
-                walkAt = t + 0.7f
-                PATH.forEachIndexed { i, _ -> stage.after(((0.7f + i * PACE) * 1000).toLong()) { sfx.snow(0.15f + 0.75f * i / PATH.size) } }
-                stage.after(((0.7f + PATH.size * PACE + 0.5f) * 1000).toLong()) { sfx.breath() }
-                stage.after(((0.7f + PATH.size * PACE + 1.4f) * 1000).toLong()) { stage.achieve("mill_steps") }
+                walk(t, stage)
             }
             return Hit.DONE
         }
+        if (p.y > 1120f) { ballFrom = p; snowball(t, stage); return Hit.DONE }
         return Hit.NONE
     }
 
@@ -90,7 +153,24 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
         val c = AY * ca + BY * sa; val d = -AY * sa + BY * ca
         val hub = f.toScreen(743f, 542f)
         turned.setValues(floatArrayOf(a, b, hub.x - a * h - b * h, c, d, hub.y - c * h - d * h, 0f, 0f, 1f))
-        drawIntoCanvas { it.nativeCanvas.drawBitmap(rotor, turned, rotorPaint) }
+        val torn = t - tornAt
+        drawIntoCanvas {
+            val n = it.nativeCanvas
+            n.save()
+            n.concat(turned)
+            // без оторванной лопасти, пока та не вернётся
+            if (torn in 0f..TORN) n.clipOutPath(wing)
+            n.drawBitmap(rotor, 0f, 0f, rotorPaint)
+            n.restore()
+            if (torn in 0f..TORN && torn > TORN - 1.2f) {
+                n.save(); n.concat(turned); n.clipPath(wing)
+                rotorPaint.alpha = (255 * smooth((torn - TORN + 1.2f) / 1.2f)).toInt(); n.drawBitmap(rotor, 0f, 0f, rotorPaint); rotorPaint.alpha = 255
+                n.restore()
+            }
+        }
+        smoke(f, t)
+        if (signSoon.due(dt)) sign(t, null)
+        board(f, t)
 
         val s = t - blow
         val gust = if (s in 0f..5f) smooth(s / 0.25f) * (1f - smooth((s - 1.2f) / 3.8f)) else 0f
@@ -100,6 +180,91 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
             dy = w * ((1.5f + 5f * gust) * sin(t * 2.3f - y * 0.02f + px[i] * 0.03f) - 14f * gust)
         }
         footprints(f, t)
+        snowman(f, t)
+    }
+
+    override fun DrawScope.front(f: Fit, t: Float, stage: Stage) {
+        // лопасть кувыркается прямо на зрителя и пролетает мимо
+        val u = (t - tornAt) / FLIGHT
+        if (u in 0f..1f) {
+            val v = u * u * (1.5f - 0.5f * u)
+            val c = f.toScreen(743f - 520f * v, 542f - 330f * sin(v * 3.0f) + 720f * v * v)
+            val k = f.k * 0.68f * (0.55f + 3.4f * v * v)
+            drawIntoCanvas {
+                val n = it.nativeCanvas
+                flying.reset(); flying.setTranslate(-240f, -120f); flying.postScale(k, k * (0.55f + 0.45f * cos(t * 5f)).coerceAtLeast(0.15f)); flying.postRotate(Math.toDegrees(tornAngle).toFloat() - 420f * v * tornSpin); flying.postTranslate(c.x, c.y)
+                n.save(); n.concat(flying); n.clipPath(wing); rotorPaint.alpha = (255 * (1f - smooth((u - 0.9f) / 0.1f))).toInt(); n.drawBitmap(rotor, 0f, 0f, rotorPaint); rotorPaint.alpha = 255; n.restore()
+            }
+        }
+        snowballFlight(f, t)
+    }
+
+    /** Комок снега из атласа брызг. */
+    private fun DrawScope.lump(c: Offset, d: Float, turn: Float, a: Float) = rotate(turn, c) {
+        drawImage(clump, androidx.compose.ui.unit.IntOffset(4 * 96, 3 * 96), androidx.compose.ui.unit.IntSize(96, 96), androidx.compose.ui.unit.IntOffset((c.x - d / 2).toInt(), (c.y - d / 2).toInt()), androidx.compose.ui.unit.IntSize(d.toInt(), d.toInt()), alpha = a, colorFilter = SNOWY)
+    }.let { }
+
+    private fun DrawScope.snowballFlight(f: Fit, t: Float) {
+        val s = t - ballAt
+        if (s in 0f..THROW) {
+            val u = s / THROW; val a = f.toScreen(ballFrom.x, ballFrom.y)
+            val roll = smooth(u / 0.45f); val go = ((u - 0.45f) / 0.55f).coerceIn(0f, 1f)
+            val c = Offset(a.x + (center.x - a.x) * go, a.y + (size.height * 0.42f - a.y) * go - size.height * 0.10f * sin(go * 3.1f))
+            lump(c, (26f + 24f * roll + 300f * go * go) * f.k, 500f * u, 1f)
+        } else if (s in THROW..THROW + STUCK) {
+            // шлёпнулся в стекло, подтаял и пополз вниз
+            val v = s - THROW; val a = 1f - smooth((v - STUCK + 1.6f) / 1.6f); val pop = 0.7f + 0.3f * smooth(v / 0.07f)
+            val base = Offset(center.x, size.height * 0.42f)
+            SPLAT.forEachIndexed { i, e ->
+                val slide = 9f * e.z * v * v * f.k
+                lump(Offset(base.x + e.x * f.k * pop, base.y + e.y * f.k * pop + slide), e.w * f.k * pop, i * 67f, a * (if (i == 0) 0.96f else 0.92f))
+            }
+        }
+    }
+
+    private class Spot(val x: Float, val y: Float, val w: Float, val z: Float = 1f)
+
+    /** Снеговик стоит, пока на него не смотришь. Нажмёшь — рассыплется. */
+    private fun DrawScope.snowman(f: Fit, t: Float) {
+        val m = SNOWMEN.getOrNull(snow - 1) ?: return
+        val s = if (crumbled > 0f) t - crumbled else -1f
+        if (s > 2.5f) { snow = 0; return }
+        val fall = if (s > 0f) smooth(s / 0.5f) else 0f
+        sprite(snowman, f, m.x, m.y + 2f * f.k, m.w * (1f + 0.25f * fall), alpha = 1f - smooth((s - 0.35f) / 0.4f), tint = FROST, high = 1f - 0.75f * fall)
+        if (s > 0f) repeat(9) { i ->
+            val c = f.toScreen(m.x + (i - 4) * m.w * 0.11f * (1f + s), m.y - m.w * 0.12f - m.w * (0.5f + 0.05f * (i * 3 % 5)) * sin(minOf(1f, s / 0.8f) * 3.1f))
+            lump(c, m.w * (0.16f + 0.03f * (i % 3)) * f.k, i * 50f + s * 200f, 1f - smooth((s - 1.4f) / 1f))
+        }
+    }
+
+    /** Из трубы идёт дым, хотя в доме никого. По ночам сам, днём по просьбе. */
+    private fun DrawScope.smoke(f: Fit, t: Float) {
+        val s = t - smokeAt
+        val a = if (night) 1f else if (s in 0f..20f) smooth(s / 2f) * (1f - smooth((s - 17f) / 3f)) else return
+        repeat(11) { i ->
+            val u = (t / 8f + i / 11f) % 1f
+            puff(f.toScreen(625f - 20f * u - 70f * u * u + 6f * sin(u * 7f + i), 532f - 150f * u), (6f + 30f * u) * f.k, i * 63f + 40f * u, 0.36f * a * smooth(u / 0.1f) * (1f - smooth((u - 0.3f) / 0.7f)))
+        }
+    }
+
+    /** На заборе дощечка: сначала «Уходи», потом «Шучу». */
+    private fun DrawScope.board(f: Fit, t: Float) {
+        val s = t - signAt
+        if (s !in 0f..SIGN) return
+        val a = smooth(s / 0.5f) * (1f - smooth((s - SIGN + 0.6f) / 0.6f))
+        val flip = if (s in 5f..5.5f) kotlin.math.abs(cos((s - 5f) / 0.5f * Math.PI.toFloat())) else 1f
+        val c = f.toScreen(728f, 915f); val w = 172f * f.k; val h = 62f * f.k * flip.coerceAtLeast(0.05f)
+        rotate(-7f + 1.5f * sin(t * 1.7f), c) {
+            val o = Offset(c.x - w / 2, c.y - h / 2)
+            drawRoundRect(Color(0xFF0B0908).copy(alpha = 0.6f * a), Offset(o.x + 4f * f.k, o.y + 6f * f.k), Size(w, h), androidx.compose.ui.geometry.CornerRadius(6f * f.k))
+            drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF6E5A48), Color(0xFF46382D)), o.y, o.y + h), o, Size(w, h), androidx.compose.ui.geometry.CornerRadius(6f * f.k), alpha = a)
+            repeat(4) { i -> drawLine(Color(0xFF2B211A).copy(alpha = 0.7f * a), Offset(o.x + 8f * f.k, o.y + h * (0.2f + 0.2f * i)), Offset(o.x + w - (8f + 13f * (i % 3)) * f.k, o.y + h * (0.22f + 0.19f * i)), 1.4f * f.k) }
+            drawLine(Color(0xFFDCE3F2).copy(alpha = 0.85f * a), Offset(o.x + 4f * f.k, o.y), Offset(o.x + w - 4f * f.k, o.y), 5f * f.k, androidx.compose.ui.graphics.StrokeCap.Round)
+            if (flip > 0.5f) {
+                letters.textSize = 41f * f.k; letters.color = android.graphics.Color.argb((255 * a).toInt(), 246, 226, 190)
+                drawIntoCanvas { it.nativeCanvas.drawText(if (s < 5.25f) tr("УХОДИ", "GO AWAY") else tr("шучу :)", "kidding :)"), c.x, c.y + 14f * f.k, letters) }
+            }
+        }
     }
 
     /** По нажатию свет дрожит, мимо окна проходит силуэт, и окно гаснет на пару секунд. */
@@ -155,6 +320,23 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
         const val DARK = 5.2f
         const val PACE = 0.52f
         const val WALK = 19f
+        const val TORN = 26f
+        const val FLIGHT = 2.3f
+        const val THROW = 1.0f
+        const val STUCK = 4.2f
+        const val SIGN = 8.5f
+        /** Комок снега белее, чем в атласе. */
+        val SNOWY = androidx.compose.ui.graphics.ColorFilter.lighting(Color(0xFFD8E0EE), Color(0xFF3C4048))
+        val FROST = androidx.compose.ui.graphics.ColorFilter.tint(Color(0xFFA3A5B8), androidx.compose.ui.graphics.BlendMode.Modulate)
+        val SNOWMEN = listOf(Spot(452f, 1000f, 44f), Spot(405f, 1062f, 84f), Spot(650f, 1175f, 165f), Spot(320f, 1335f, 300f), Spot(560f, 1660f, 620f))
+        /** Середина кляксы плотная, дальше комки мельче и реже. */
+        val SPLAT = kotlin.random.Random(9).let { r ->
+            List(46) { i ->
+                val far = if (i < 24) 125f * kotlin.math.sqrt(r.nextFloat()) else 80f + 190f * r.nextFloat() * r.nextFloat() + 60f * (i % 3)
+                val ang = i * 2.4f + r.nextFloat()
+                Spot(far * cos(ang), far * sin(ang), if (i < 24) 120f + 70f * r.nextFloat() else 18f + 62f * r.nextFloat(), 0.4f + 1.6f * r.nextFloat())
+            }
+        }
         // оси круга лопастей на картинке
         const val AX = 70f / 165f; const val AY = 148f / 165f
         const val BX = 120f / 165f; const val BY = -89f / 165f
@@ -163,5 +345,16 @@ class MillScene(res: Resources) : Living(res, R.drawable.mill, R.drawable.mill_s
             Offset(512f, 1036f), Offset(533f, 1056f), Offset(517f, 1081f), Offset(548f, 1108f), Offset(523f, 1142f), Offset(560f, 1182f),
             Offset(612f, 1277f), Offset(575f, 1338f), Offset(628f, 1405f), Offset(545f, 1482f), Offset(480f, 1590f),
         )
+    }
+}
+
+/** Снеговик делает шаг, только когда на мельницу долго не смотрели. Подошёл вплотную — в следующий раз его нет. */
+internal object Snowman {
+    private var at = -1_000_000L
+    fun step(now: Int, save: (Int) -> Unit): Int {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (t - at < 60_000) { at = t; return now }
+        at = t
+        return ((now + 1) % 6).also(save)
     }
 }

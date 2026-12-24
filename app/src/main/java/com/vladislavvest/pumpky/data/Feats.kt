@@ -35,7 +35,8 @@ object Feats {
     /** Награда за всё остальное. Остаётся навсегда, даже если потом добавятся новые достижения. */
     const val GOLD_CAT = "gold_cat"
 
-    const val GHOSTS = 6
+    /** Шесть призраков, которых можно встретить. */
+    val GHOSTS = setOf("SHROUD", "LADY", "BOY", "KNIGHT", "MONK", "CAT")
     const val LONG_GOAL_MIN = 20 * 60
     const val IDLE_MS = 10 * 60_000L
 
@@ -51,7 +52,7 @@ object Feats {
         "all_glades" -> w.glades.count { it.pumpkins.isNotEmpty() } to World.MAX
         "bolts50" -> w.stats.count("bolt") to 50
         "pets100" -> w.stats.count("pet") to 100
-        "ghosts6" -> w.stats.ghosts.size to GHOSTS
+        "ghosts6" -> w.stats.ghosts.count { it in GHOSTS } to GHOSTS.size
         "all_secrets" -> EGGS.count { it in w.stats.achieved } to EGGS.size
         "undo10" -> w.stats.count("undo") to 10
         else -> null

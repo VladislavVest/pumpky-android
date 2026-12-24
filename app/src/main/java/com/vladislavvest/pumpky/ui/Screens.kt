@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,9 +83,10 @@ fun AppRoot(start: String = "main") {
     BackHandler(screen != "main") { screen = "main" }
     when (screen) {
         "menu" -> SettingsScreen({ screen = "main" }, { screen = "stats" })
+        "pranks" -> SettingsScreen({ screen = "main" }, { screen = "stats" }, "pranks")
         "stats" -> StatsScreen { screen = "main" }
-        else -> key(app.game.world.current) { if (app.game.state.pumpkins.isEmpty()) StartScreen({ screen = "menu" }, { screen = "stats" })
-        else GardenScreen({ screen = "menu" }, { screen = "stats" }) }
+        else -> key(app.game.world.current) { if (app.game.state.pumpkins.isEmpty() && Pranks.test == null) StartScreen({ screen = "menu" }, { screen = "stats" })
+        else GardenScreen({ screen = "menu" }, { screen = "stats" }, openPranks = { Pranks.test = null; screen = "pranks" }) }
     }
 }
 
@@ -159,6 +159,9 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 // ---------- Настройки ----------
 
+/** Какая поляна открыта на проверке приколов. */
+private var lastPlace = ""
+
 /** Меню: короткий список разделов, внутри каждого только своё. [part] — открытый раздел. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -189,6 +192,23 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     BackHandler(part != "") { part = "" }
     val back = { part = "" }
     key(part) { when (part) {
+        "pranks" -> Page(tr("Проверка приколов", "Easter egg check"), back) {
+            var place by rememberSaveable { mutableStateOf(lastPlace) }
+            Section(tr("Где смотреть", "Where")) {
+                Text(tr("Этот экран есть только в тестовой сборке. Выбери место, потом прикол: он сразу начнётся.", "This screen exists only in test builds. Pick a place, then a prank: it starts right away."), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("" to tr("🎃 Везде", "🎃 Everywhere"), com.vladislavvest.pumpky.data.FOREST_SCENE to tr("Лес", "Forest"), HUT_SCENE to tr("Избушка", "Hut"), STAIRS_SCENE to tr("Лестница", "Stairs"), RAVENS_SCENE to tr("Вороны", "Ravens"), MILL_SCENE to tr("Мельница", "Mill"))
+                        .forEach { (id, name) -> Chip(name, place == id) { place = id; lastPlace = id } }
+                }
+            }
+            Section(tr("Приколы", "Pranks")) {
+                val list = remember(place) {
+                    if (place == "") Pranks.everywhere() else own.living(place)?.tricks.orEmpty().mapIndexed { i, trick -> Pranks.Test(place, trick.name, true) { living, t, stage -> living?.tricks?.getOrNull(i)?.run?.invoke(t, stage) } }
+                }
+                list.forEach { LinkRow(it.name) { Pranks.test = it; onBack() } }
+            }
+        }
         "pumpkins" -> Page(tr("Тыквы", "Pumpkins"), back) {
             Section(tr("Вид", "Look")) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 3) {
@@ -250,7 +270,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 StepRow(tr("❄️ Снег", "❄️ Snow"), p.snow, 0..10) { p.snow = it }
                 StepRow(tr("🍂 Листики", "🍂 Leaves"), p.leaves, 0..8) { p.leaves = it }
                 StepRow(tr("🌸 Лепестки", "🌸 Petals"), p.petals, 0..8) { p.petals = it }
-                StepRow(tr("🔥 Искры", "🔥 Sparks"), p.sparks, 0..10) { p.sparks = it }
+                StepRow(tr("✨ Искры", "✨ Sparks"), p.sparks, 0..10) { p.sparks = it }
                 SliderRow(tr("🌧️ Дождь", "🌧️ Rain"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
             }
             Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
@@ -287,7 +307,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 LinkRow(tr("🖥 Pumpky для компьютера", "🖥 Pumpky for desktop"), tr("Тот же лес для Windows", "The same forest for Windows")) { PumpkyApp.open(ctx, PumpkyApp.DESKTOP_URL) }
                 LinkRow(tr("🔒 Политика конфиденциальности", "🔒 Privacy policy"), tr("Коротко: мы ничего о тебе не собираем", "In short: we collect nothing about you")) { PumpkyApp.open(ctx, PumpkyApp.PRIVACY_URL) }
                 LinkRow(tr("©️ Права и лицензии", "©️ Rights and licenses"), tr("Что можно, что нельзя и чьи шрифты", "What is allowed and whose fonts these are")) { rights = true }
-                LinkRow(tr("↺ Настройки по умолчанию", "↺ Default settings"), color = Pal.Muted) { askReset = true }
+                LinkRow(tr("🔄 Настройки по умолчанию", "🔄 Default settings"), color = Pal.Muted) { askReset = true }
             }
         }
 
@@ -299,7 +319,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
                 LinkRow(tr("🏞️ Поляны", "🏞️ Gardens"), tr("Сегодня, месяц, учёба: до 5 штук", "Today, month, study: up to 5")) { glades = true }
                 LinkRow(tr("🎃 Тыквы", "🎃 Pumpkins"), tr("Скины, золотые, комбо, вибрация", "Skins, golden, combo, vibration")) { app.sfx.open(); part = "pumpkins" }
-                LinkRow(tr("🌲 Лес и погода", "🌲 Forest and weather"), tr("Сцены, снег, дождь, листики, котик", "Scenes, snow, rain, leaves, cat")) { app.sfx.open(); part = "forest" }
+                LinkRow(tr("🌧 Лес и погода", "🌧 Forest and weather"), tr("Сцены, снег, дождь, листики, котик", "Scenes, snow, rain, leaves, cat")) { app.sfx.open(); part = "forest" }
                 LinkRow(tr("🔊 Звук и музыка", "🔊 Sound and music"), tr("Громкость, свой трек", "Volume, own track")) { app.sfx.open(); part = "sound" }
                 LinkRow(tr("🍅 Помидоро", "🍅 Pomodoro"), tr("Перерывы сами", "Automatic breaks")) { app.sfx.open(); part = "pomodoro" }
                 Spacer(Modifier.height(6.dp))
@@ -311,6 +331,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
             Panel(Modifier.fillMaxWidth()) {
                 if (BuildConfig.SELF_UPDATE) UpdateRow()
+                if (Pranks.testing) LinkRow(tr("🧪 Проверка приколов", "🧪 Easter egg check"), tr("Только в тестовой сборке", "Test builds only")) { app.sfx.open(); part = "pranks" }
                 LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
                 LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
                 LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { app.sfx.open(); part = "about" }
@@ -497,7 +518,7 @@ private fun FeatRow(key: String) {
     val on = key in w.stats.achieved
     val (a, b) = achievementText(key)
     Row(Modifier.padding(vertical = 6.dp).alpha(if (on) 1f else 0.6f), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (on) "🏆" else "🔒", fontSize = 20.sp, modifier = Modifier.padding(end = 12.dp))
+        Ico(if (on) "🏆" else "🔒", 30.dp); Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(a, style = MaterialTheme.typography.titleSmall, color = if (on) Pal.Gold else Pal.Text)
             Text(b, style = MaterialTheme.typography.bodySmall)

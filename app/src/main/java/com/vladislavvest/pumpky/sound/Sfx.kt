@@ -28,6 +28,10 @@ class Sfx(private val app: PumpkyApp) {
     private val snowId = pool.load(app, R.raw.snow, 1)
     private val grow = pool.load(app, R.raw.grow, 1)
     private val hissId = pool.load(app, R.raw.hiss, 1)
+    private val howlId = pool.load(app, R.raw.howl, 1)
+    private val croakId = pool.load(app, R.raw.croak, 1)
+    private val bellId = pool.load(app, R.raw.bell, 1)
+    private val splashId = pool.load(app, R.raw.splash, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
     private val thunders = intArrayOf(R.raw.thunder1, R.raw.thunder2, R.raw.thunder3, R.raw.thunder4, R.raw.thunder5, R.raw.thunder6).map { pool.load(app, it, 1) }
@@ -86,6 +90,16 @@ class Sfx(private val app: PumpkyApp) {
     fun gust() = play(winds.random(), 0.45f, 0.9f)
     fun snow(k: Float) = play(snowId, 0.6f * k, 0.88f + (Math.random() * 0.2).toFloat())
     fun breath() { play(winds.random(), 0.6f, 0.5f); vibrate(longArrayOf(0, 40, 130, 60)) }
+
+    /** Пасхалки: волк, лягушка, полночь, болото, кто-то в траве, снежок в стекло. */
+    fun howl() = play(howlId, 0.75f, 0.95f + (Math.random() * 0.1).toFloat())
+    fun croak() = play(croakId, 0.6f, 0.9f + (Math.random() * 0.25).toFloat())
+    fun bell() = play(bellId, 0.65f)
+    fun splash() = play(splashId, 0.55f, 0.85f + (Math.random() * 0.3).toFloat())
+    fun rustle() = play(snowId, 0.4f, 1.5f + (Math.random() * 0.3).toFloat())
+    fun thud() { play(snowId, 0.8f, 0.75f); vibrate(longArrayOf(0, 30)) }
+    fun boo() { play(stompId, 0.7f, 1.2f); play(winds.random(), 0.5f, 1.3f); vibrate(longArrayOf(0, 40, 50, 40, 50, 40)) }
+    fun portal() { play(winds.random(), 0.7f, 0.5f); play(golden, 0.35f, 0.6f) }
 
     /** Взяли карточку в руку или донесли до корзины. */
     fun lift() { click(); vibrate(longArrayOf(0, 18)) }

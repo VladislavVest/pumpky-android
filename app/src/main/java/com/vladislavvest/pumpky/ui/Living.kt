@@ -13,10 +13,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.FOREST_SCENE
 import com.vladislavvest.pumpky.data.HUT_SCENE
 import com.vladislavvest.pumpky.data.MILL_SCENE
 import com.vladislavvest.pumpky.data.RAVENS_SCENE
@@ -42,7 +44,22 @@ fun smooth(x: Float): Float { val u = x.coerceIn(0f, 1f); return u * u * (3 - 2 
 interface Stage {
     val sfx: Sfx
     fun achieve(key: String)
+    /** Короткая надпись внизу экрана. */
+    fun say(text: String)
     fun after(ms: Long, f: () -> Unit)
+}
+
+/** Прикол, который можно запустить сразу с экрана проверки. */
+class Trick(val name: String, val run: (t: Float, stage: Stage) -> Unit)
+
+/** Случайность раз в [from]..[to] секунд. Время идёт, только пока сцена на экране. */
+class Chance(private val from: Float, private val to: Float) {
+    private var left = next()
+    private fun next() = from + kotlin.random.Random.nextFloat() * (to - from)
+    fun due(dt: Float): Boolean {
+        left -= dt
+        return (left <= 0f).also { if (it) left = next() }
+    }
 }
 
 /** Нажатие: мимо, попали в сюрприз или в небо, откуда бьёт молния. */
@@ -72,10 +89,65 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     /** То, что летит перед карточками. */
     open fun DrawScope.front(f: Fit, t: Float, stage: Stage) {}
 
-    /** Бывает ли в сцене кто-то, кого ловят на лету, даже над карточками. [flyer] — где он на экране, null — сейчас не летит. */
-    open val hasFlyer = false
-    open val flyer: Offset? = null
-    open fun catchFlyer(t: Float, stage: Stage) {}
+    /** Сюда ворон со скриншотом прилетает сам. */
+    open val ravenHome = false
+
+    /** Палец подержали или провели им от [from] до [to]. true — сцена ответила. */
+    open fun hold(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = false
+    open fun swipe(from: Offset, to: Offset, t: Float, stage: Stage): Boolean = false
+    /** Когда экрана касались в последний раз. */
+    var touchedAt = -1f
+    open val tricks: List<Trick> = emptyList()
+
+    /** Провели пальцем через луну. */
+    protected fun crossesMoon(from: Offset, to: Offset): Boolean {
+        val m = moon ?: return false
+        val d = to - from
+        val len = d.getDistance()
+        if (len < moonR * 1.1f) return false
+        val u = (((m.x - from.x) * d.x + (m.y - from.y) * d.y) / (len * len)).coerceIn(0f, 1f)
+        return (Offset(from.x + d.x * u, from.y + d.y * u) - m).getDistance() < moonR * 0.8f
+    }
+
+    protected fun picture(id: Int): ImageBitmap = bitmap(id).asImageBitmap()
+
+    /** Фигура шириной [w], стоит на точке ([x], [ground]). [high] — вытянуть по высоте. */
+    protected fun DrawScope.sprite(img: ImageBitmap, f: Fit, x: Float, ground: Float, w: Float, flip: Boolean = false, turn: Float = 0f, alpha: Float = 1f, tint: ColorFilter? = null, high: Float = 1f) {
+        if (alpha < 0.01f) return
+        val foot = f.toScreen(x, ground)
+        val sw = w * f.k; val sh = sw * img.height / img.width * high
+        rotate(turn, foot) {
+            scale(if (flip) -1f else 1f, 1f, foot) {
+                drawImage(img, dstOffset = IntOffset((foot.x - sw / 2).toInt(), (foot.y - sh).toInt()), dstSize = IntSize(sw.toInt(), sh.toInt()), alpha = min(1f, alpha), colorFilter = tint)
+            }
+        }
+    }
+
+    /** Один светящийся глаз. [lid] 0 — закрыт. */
+    protected fun DrawScope.glowEye(c: Offset, r: Float, lid: Float, a: Float) {
+        if (a < 0.01f) return
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFFFFC23D).copy(alpha = 0.40f * a), Color.Transparent), c, r * 3f), r * 3f, c)
+        val h = r * 0.72f * lid.coerceIn(0.08f, 1f)
+        drawOval(Color(0xFFFFD24A).copy(alpha = a), Offset(c.x - r, c.y - h), Size(2 * r, 2 * h))
+        drawOval(Color(0xFF120803).copy(alpha = a), Offset(c.x - r * 0.2f, c.y - h * 0.92f), Size(r * 0.4f, h * 1.84f))
+    }
+
+    /** Реплика в облачке. [c] — середина облачка на экране. */
+    protected fun DrawScope.bubble(text: String, c: Offset, a: Float) {
+        if (a < 0.01f) return
+        letters.textSize = 13f * density; letters.color = android.graphics.Color.argb((255 * a).toInt(), 253, 224, 160)
+        val w = letters.measureText(text) + 22f * density; val h = 28f * density
+        val x = c.x.coerceIn(w / 2 + 6f * density, max(w / 2 + 6f * density, size.width - w / 2 - 6f * density))
+        val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
+        drawRoundRect(Color(0xFF0A0E18).copy(alpha = 0.90f * a), Offset(x - w / 2, c.y - h / 2), Size(w, h), r)
+        drawRoundRect(Color(0xFFFFB142).copy(alpha = 0.55f * a), Offset(x - w / 2, c.y - h / 2), Size(w, h), r, style = androidx.compose.ui.graphics.drawscope.Stroke(density))
+        drawIntoCanvas { it.nativeCanvas.drawText(text, x, c.y + 4.6f * density, letters) }
+    }
+
+    protected val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(com.vladislavvest.pumpky.PumpkyApp.instance, R.font.comfortaa) }.getOrNull() ?: android.graphics.Typeface.DEFAULT_BOLD
+    }
 
     protected fun bitmap(id: Int): Bitmap = BitmapFactory.decodeResource(res, id)
 
@@ -118,9 +190,9 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     private val puffImage by lazy { bitmap(R.drawable.puff).asImageBitmap() }
 
     /** Клуб дыма в точке экрана [c]. */
-    protected fun DrawScope.puff(c: Offset, r: Float, turn: Float, alpha: Float) {
+    protected fun DrawScope.puff(c: Offset, r: Float, turn: Float, alpha: Float, tint: ColorFilter = SMOKE) {
         if (alpha < 0.01f) return
-        rotate(turn, c) { drawImage(puffImage, dstOffset = IntOffset((c.x - r).toInt(), (c.y - r).toInt()), dstSize = IntSize((2 * r).toInt(), (2 * r).toInt()), alpha = min(1f, alpha), colorFilter = SMOKE) }
+        rotate(turn, c) { drawImage(puffImage, dstOffset = IntOffset((c.x - r).toInt(), (c.y - r).toInt()), dstSize = IntSize((2 * r).toInt(), (2 * r).toInt()), alpha = min(1f, alpha), colorFilter = tint) }
     }
 
     /** Огонь дышит: свет чуть слабеет и разгорается. 0..1 */
@@ -128,10 +200,15 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
         0.5f + 0.22f * kotlin.math.sin(t * speed) + 0.18f * kotlin.math.sin(t * speed * 2.7f + 1f) + 0.10f * kotlin.math.sin(t * speed * 5.3f + 2f)
 
     companion object {
+        /** Ночной свет на дневных картинках: чуть темнее и холоднее. */
+        val NIGHT = ColorFilter.tint(Color(0xFFB4BCE6), androidx.compose.ui.graphics.BlendMode.Modulate)
+        val DUSK = ColorFilter.tint(Color(0xFFB9A8B4), androidx.compose.ui.graphics.BlendMode.Modulate)
+        val HILL = ColorFilter.tint(Color(0xFF7888C0), androidx.compose.ui.graphics.BlendMode.Modulate)
         private val SMOKE = ColorFilter.tint(Color(0xFFAFA3C4))
 
-        /** Сцена по её имени, null — обычный лес. */
+        /** Сцена по её имени, null — своя картинка. */
         fun of(res: Resources, look: String): Living? = when (look) {
+            FOREST_SCENE -> WoodsScene(res)
             HUT_SCENE -> HutScene(res)
             STAIRS_SCENE -> StairsScene(res)
             RAVENS_SCENE -> RavensScene(res)

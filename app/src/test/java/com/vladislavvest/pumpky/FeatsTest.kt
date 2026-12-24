@@ -33,7 +33,7 @@ class FeatsTest {
 
     @Test fun countersSurviveRestart() {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-        val s = Stats(counts = mapOf("pet" to 100, "bolt" to 49), ghosts = setOf("A", "B", "C", "D", "E", "F"))
+        val s = Stats(counts = mapOf("pet" to 100, "bolt" to 49), ghosts = Feats.GHOSTS)
         val back = json.decodeFromString<World>(json.encodeToString(World(stats = s)))
         assertEquals(setOf("pets100", "ghosts6"), Feats.earned(back))
     }

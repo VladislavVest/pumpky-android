@@ -17,8 +17,14 @@ import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Облики призрака. Новые картинки (прозрачный фон, голова вверху по центру) достаточно дописать сюда. */
-private val LOOKS = intArrayOf(R.drawable.ghost)
+/**
+ * Облик призрака. [name] идёт в достижение «Коллекционер призраков». [k] — размер рядом с остальными,
+ * [loose] — где кончается голова и начинается свободная ткань, [arms] — можно ли поднимать рукава.
+ */
+enum class Spook(val image: Int, val k: Float, val loose: Float, val arms: Float) {
+    SHROUD(R.drawable.ghost_shroud, 1f, 0.24f, 0.45f), LADY(R.drawable.ghost_lady, 0.97f, 0.36f, 0f), BOY(R.drawable.ghost_boy, 0.70f, 0.46f, 0f),
+    KNIGHT(R.drawable.ghost_knight, 0.98f, 0.42f, 0f), MONK(R.drawable.ghost_monk, 0.96f, 0.34f, 0f), CAT(R.drawable.ghost_cat, 0.74f, 0.42f, 0f),
+}
 
 /** Что призрак делает на этот раз. */
 enum class Haunt(val seconds: Float) {
@@ -43,19 +49,22 @@ private class Pose(val x: Float, val y: Float, val w: Float, val a: Float, val l
  * Один приход призрака: картинка на гибкой сетке, поэтому покров и рукава колышутся по-настоящему.
  * Поведение, сторона, размер, оттенок и осанка каждый раз случайные.
  */
-class Ghost(res: Resources, val haunt: Haunt, seed: Int) {
+class Ghost(res: Resources, val haunt: Haunt, seed: Int, val spook: Spook = Spook.entries[Random(seed).nextInt(Spook.entries.size)]) {
     private val r = Random(seed)
-    private val image: Bitmap = BitmapFactory.decodeResource(res, LOOKS[r.nextInt(LOOKS.size)])
+    /** В хороводе все разные, но маленькие, поэтому читаем их вчетверо меньше. */
+    private val cast: List<Pair<Spook, Bitmap>> = if (haunt != Haunt.DANCE) listOf(spook to BitmapFactory.decodeResource(res, spook.image))
+    else Spook.entries.map { it to BitmapFactory.decodeResource(res, it.image, BitmapFactory.Options().apply { inSampleSize = 2 }) }
+    val met: List<Spook> get() = cast.map { it.first }
     private val verts = FloatArray((COLS + 1) * (ROWS + 1) * 2)
     private val side = if (r.nextBoolean()) 1f else -1f
     private val big = 0.82f + r.nextFloat() * 0.4f
     private val height = r.nextFloat()
     /** Осанка: худой и длинный или широкий, сутулый, с руками выше или ниже. */
-    private val wide = 0.82f + r.nextFloat() * 0.34f
-    private val tall = 0.90f + r.nextFloat() * 0.28f
-    private val stoop = (r.nextFloat() - 0.5f) * 0.16f
+    private val wide = 0.94f + r.nextFloat() * 0.12f
+    private val tall = 0.95f + r.nextFloat() * 0.12f
+    private val stoop = (r.nextFloat() - 0.5f) * 0.10f
     private val hands = r.nextFloat() * 0.16f
-    private val wave = 0.75f + r.nextFloat() * 0.7f
+    private val wave = 0.55f + r.nextFloat() * 0.5f
     private val shift = r.nextFloat() * 20f
     private val tint = TINTS[r.nextInt(TINTS.size)]
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -65,8 +74,8 @@ class Ghost(res: Resources, val haunt: Haunt, seed: Int) {
     /** [u] 0..1 — сколько прошло. */
     fun DrawScope.draw(u: Float, t: Float, flee: Float = 0f) {
         if (u <= 0f || u >= 1f) return
-        if (haunt == Haunt.DANCE) repeat(DANCERS) { show(dancer(it, u, t).fleeing(flee, t, if (it % 2 == 0) 1f else -1f), t + it * 3.1f, if (it % 2 == 0) 1f else -1f) }
-        else show(pose(u, t).fleeing(flee, t, side), t + shift, side)
+        if (haunt == Haunt.DANCE) repeat(DANCERS) { show(dancer(it, u, t).fleeing(flee, t, if (it % 2 == 0) 1f else -1f), t + it * 3.1f, side, cast[it]) }
+        else show(pose(u, t).fleeing(flee, t, side), t + shift, if (flee > 0.2f) side else -side, cast[0])
     }
 
     /** Кошка зашипела: призрак вздрагивает, вскидывает рукава и удирает вверх, петляя и уменьшаясь. */
@@ -111,11 +120,12 @@ class Ghost(res: Resources, val haunt: Haunt, seed: Int) {
             smooth((u - i * 0.03f) / 0.16f) * smooth((1f - u - i * 0.02f) / 0.18f) * (0.55f + 0.45f * deep), lean = -side * 0.22f * sin(ang), arms = 0.10f + 0.08f * sin(t * 2.2f + i * 2f))
     }
 
-    private fun DrawScope.show(p: Pose, t: Float, face: Float) {
+    private fun DrawScope.show(p: Pose, t: Float, face: Float, who: Pair<Spook, Bitmap>) {
+        val (look, image) = who
         // мерцает, будто то здесь, то нет
         val a = p.a * (0.84f + 0.08f * sin(t * 4.3f) + 0.05f * sin(t * 11.7f))
         if (a < 0.01f) return
-        val w = size.width.coerceAtMost(size.height * 0.62f) * p.w
+        val w = size.width.coerceAtMost(size.height * 0.62f) * p.w * look.k
         val h = w * tall * image.height / image.width
         val c = Offset(size.width * p.x, size.height * p.y + w * 0.035f * sin(t * 1.7f))
 
@@ -126,13 +136,13 @@ class Ghost(res: Resources, val haunt: Haunt, seed: Int) {
         for (j in 0..ROWS) for (i in 0..COLS) {
             val x = i / COLS.toFloat() - 0.5f
             val y = j / ROWS.toFloat()
-            val loose = ((y - 0.24f) / 0.76f).coerceIn(0f, 1f) // голова держится, подол свободен
+            val loose = ((y - look.loose) / (1f - look.loose)).coerceIn(0f, 1f) // голова держится, подол свободен
             val out = abs(x) * 2f
             val dx = 0.030f * sin(t * 1.0f + y * 2f) + wave * loose * loose * (0.085f * sin(t * 1.7f - y * 6f) + 0.035f * sin(t * 3.1f - y * 11f + x * 9f)) +
                 loose * out * 0.03f * sin(t * 2.2f + x * 5f) + stoop * (1f - loose) * (1f - y) + p.lean * (y - 0.2f)
             // рукава: дальше от середины и ниже плеч, поднимаются вместе
             val sleeve = smooth((out - 0.34f) / 0.5f) * smooth((y - 0.16f) / 0.12f) * smooth((0.72f - y) / 0.2f)
-            val lift = sleeve * (hands + p.arms) * (1f + 0.12f * sin(t * 2.6f + x * 4f))
+            val lift = sleeve * look.arms * (hands + p.arms) * (1f + 0.12f * sin(t * 2.6f + x * 4f))
             val dy = wave * loose * 0.018f * sin(t * 2.4f + x * 12f) - lift - p.fade * p.fade * (0.10f + 0.12f * (1f - y))
             verts[k++] = c.x + face * ((x * wide * (1f + 0.10f * p.fade + 0.35f * lift)) + face * dx) * w
             verts[k++] = c.y + (y - 0.34f + dy) * h
@@ -151,15 +161,19 @@ class Ghost(res: Resources, val haunt: Haunt, seed: Int) {
     companion object {
         private const val COLS = 16
         private const val ROWS = 22
-        private const val DANCERS = 5
+        private const val DANCERS = 6
         /** Холодный, болотный, лиловый, бледный, чуть тёплый. */
-        private val TINTS = listOf(Color(0xFFDCEBFF), Color(0xFFC4F2D2), Color(0xFFE0CBFF), Color(0xFFFFFFFF), Color(0xFFFFDDBE))
+        private val TINTS = listOf(Color(0xFFE6F0FF), Color(0xFFD2F5DE), Color(0xFFE8DBFF), Color(0xFFFFFFFF), Color(0xFFFFEAD6))
         private var last: Haunt? = null
 
-        /** Новый призрак, не такой, как в прошлый раз. */
-        fun next(res: Resources): Ghost {
+        private var lastSpook: Spook? = null
+
+        /** Новый призрак, не такой, как в прошлый раз. Тех, кого ещё не встречали, зовём чаще. */
+        fun next(res: Resources, met: Set<String> = emptySet()): Ghost {
+            val others = Spook.entries.filter { it != lastSpook }
+            val s = (others.filter { it.name !in met }.takeIf { it.isNotEmpty() && Random.nextInt(3) > 0 } ?: others).random().also { lastSpook = it }
             val h = Haunt.entries.filter { it != last }.random().also { last = it }
-            return Ghost(res, h, Random.nextInt())
+            return Ghost(res, h, Random.nextInt(), s)
         }
     }
 }

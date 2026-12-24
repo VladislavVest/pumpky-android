@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.Pumpkin
 import com.vladislavvest.pumpky.data.Shape
 import com.vladislavvest.pumpky.data.Skin
@@ -64,7 +65,7 @@ private fun hue(deg: Int): ColorFilter? {
 }
 
 /** Золотая тыква: тот же рисунок, отлитый в золоте. */
-private val GOLD = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+internal val GOLD = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
     0.62f, 1.20f, 0.24f, 0f, 34f,
     0.44f, 0.86f, 0.17f, 0f, 12f,
     0.10f, 0.22f, 0.05f, 0f, 0f,
@@ -81,7 +82,7 @@ fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifie
     val image = remember(skin.id, p.popped) { picture(res, if (p.popped) skin.broken else skin.intact) }
     val filter = remember(p.hue, p.golden) { if (p.golden) GOLD else hue(p.hue) }
     Canvas(modifier) {
-        if (p.popped) p.stainColor?.let { stain(Color(it), p.stainRot, p.stainScale) }
+        if (p.popped) p.stainColor?.let { stain(picture(res, R.drawable.blot), Color(it), p.stainRot, p.stainScale) }
         val g = glow()
         if (!p.popped && (g > 0f || p.golden)) {
             val c = if (p.golden) Color(0xFFFACC15) else Color(0xFFFFB142)
@@ -109,16 +110,15 @@ fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifie
 private const val FIT = 252f
 private const val BASE = 268f
 
-/** Пятно от брызг под лопнутой тыквой. */
-private fun DrawScope.stain(c: Color, rot: Float, sc: Float) {
-    val col = c.copy(alpha = 0.42f)
-    val w = size.width * 1.25f * sc
-    val h = size.height * 0.5f * sc
-    val o = Offset(center.x, size.height * 0.8f)
-    rotate(rot * 0.5f, o) {
-        fun blob(x: Float, y: Float, rx: Float, ry: Float) =
-            drawOval(col, Offset(o.x + (x - 0.5f) * w - rx * w, o.y + (y - 0.5f) * h - ry * h), Size(rx * w * 2, ry * h * 2))
-        blob(0.5f, 0.55f, 0.26f, 0.3f); blob(0.18f, 0.6f, 0.1f, 0.17f); blob(0.82f, 0.52f, 0.09f, 0.15f)
-        blob(0.05f, 0.3f, 0.035f, 0.1f); blob(0.95f, 0.28f, 0.03f, 0.08f); blob(0.32f, 0.08f, 0.022f, 0.06f); blob(0.7f, 0.98f, 0.022f, 0.06f)
+/** Пятно под лопнутой тыквой: клякса от vlad, перекрашенная под брызги скина. */
+private fun DrawScope.stain(blot: ImageBitmap, c: Color, rot: Float, sc: Float) {
+    val w = size.width * 1.06f * sc
+    val h = w * 0.52f // лежит на земле, поэтому сплюснута
+    val o = Offset(center.x, size.height * 0.82f)
+    rotate(rot * 0.4f, o) {
+        drawImage(
+            blot, dstOffset = IntOffset((o.x - w / 2).toInt(), (o.y - h / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()),
+            alpha = 0.72f, colorFilter = ColorFilter.lighting(c, Color(0xFF0A0A0A)), filterQuality = FilterQuality.Medium,
+        )
     }
 }

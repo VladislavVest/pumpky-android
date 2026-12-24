@@ -75,6 +75,9 @@ class Prefs(ctx: Context) {
     var updateRemindAt by long("updateRemindAt", 0L)
     var askedNotify by bool("askedNotify", false, false)
 
+    /** Сколько шагов к тебе сделал снеговик у мельницы. */
+    var snowman by int("snowman", 0, false)
+
     fun reset() = resets.forEach { it() }
 
     /** Что считать в статистике: свой трек или встроенная мелодия. */

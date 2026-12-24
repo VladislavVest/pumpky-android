@@ -25,7 +25,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +68,7 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, color: Color = Pal.
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier.clip(shape).background(Color(0x12FFFFFF)).border(1.dp, Color(0x2BFFFFFF), shape)
-            .clickable(onClick = click(onClick)).heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+            .clickable(onClick = click(onClick)).heightIn(min = 46.dp).padding(horizontal = 9.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center) }
 }
@@ -177,8 +176,10 @@ fun LinkRow(title: String, note: String? = null, color: Color = Pal.Text, onClic
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = click(onClick)).heightIn(min = 48.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = color)
+        val (icon, name) = leadIcon(title)
+        if (icon != null) Ico(icon, 34.dp)
+        Column(Modifier.weight(1f).padding(start = if (icon != null) 12.dp else 0.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, color = color)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall)
         }
         Text("›", style = MaterialTheme.typography.titleLarge, color = Pal.Muted)

@@ -21,6 +21,8 @@ import com.vladislavvest.pumpky.data.World
 import com.vladislavvest.pumpky.data.skin
 import com.vladislavvest.pumpky.data.GOLDEN_SPLAT
 import com.vladislavvest.pumpky.notify.Notifier
+import com.vladislavvest.pumpky.ui.CatWish
+import com.vladislavvest.pumpky.ui.Pranks
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -52,6 +54,7 @@ class Game(private val app: PumpkyApp) {
         data class Grown(val id: Int) : Fx
         data class Toast(val text: String) : Fx
         data object Bats : Fx
+        data class Boo(val id: Int) : Fx
     }
 
     val fx = MutableSharedFlow<Fx>(extraBufferCapacity = 32)
@@ -319,9 +322,21 @@ class Game(private val app: PumpkyApp) {
         fx.tryEmit(Fx.Grown(back.id))
     }
 
-    fun rename(id: Int, title: String) = edit { s ->
-        s.copy(pumpkins = s.pumpkins.map { if (it.id == id) it.copy(title = title.trim().take(48)) else it })
+    fun rename(id: Int, title: String) {
+        edit { s -> s.copy(pumpkins = s.pumpkins.map { if (it.id == id) it.copy(title = title.trim().take(48)) else it }) }
+        Pranks.word(title)?.let { react(id, it) }
     }
+
+    /** Некоторые названия лес понимает по-своему. */
+    fun react(id: Int, word: Pranks.Word) {
+        when (word) {
+            Pranks.Word.BOO -> { fx.tryEmit(Fx.Boo(id)); app.sfx.boo() }
+            Pranks.Word.CAT -> if (prefs.cat) CatWish.now = true else say(tr("Кот спит. Разбуди его в меню «Лес и погода»", "The cat is asleep. Wake it in the «Forest and weather» menu"))
+            Pranks.Word.CROWBOX -> Pranks.courier++
+        }
+    }
+
+    fun say(text: String) { fx.tryEmit(Fx.Toast(text)) }
 
     fun swap(a: Int, b: Int) { state = state.copy(pumpkins = GameLogic.swap(state.pumpkins, a, b)) }
 
@@ -403,8 +418,8 @@ class Game(private val app: PumpkyApp) {
         review(); save()
     }
 
-    fun metGhost(name: String) {
-        world = world.copy(stats = world.stats.copy(ghosts = world.stats.ghosts + name))
+    fun metGhost(names: List<String>) {
+        world = world.copy(stats = world.stats.copy(ghosts = world.stats.ghosts + names))
         achieve("ghost")
         review(); save()
     }

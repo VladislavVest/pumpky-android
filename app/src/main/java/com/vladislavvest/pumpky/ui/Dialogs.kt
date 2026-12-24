@@ -23,7 +23,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -283,7 +282,7 @@ fun SignalDialogs() {
         }
         goal != null -> ForestDialog({ }, dismissable = false) {
             val span = goalSpan(goal.goalReached, goal.goalByWork)
-            Text("🦉🔥", fontSize = 40.sp)
+            Text("🔥", fontSize = 40.sp)
             from(goal)
             DialogTitle(tr("Цель достигнута!", "Goal reached!"))
             DialogText(tr("Лесная сова подала знак: $span позади. Идём дальше?", "The forest owl calls: $span done. Keep going?"))
