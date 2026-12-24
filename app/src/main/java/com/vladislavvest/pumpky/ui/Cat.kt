@@ -34,7 +34,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -47,6 +50,7 @@ import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.tr
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -81,10 +85,34 @@ private object CatSheet {
     const val HISS_PEAK = 51
 }
 
-/** Просьбы коту со стороны: позвали по имени или светлячок поманил. */
+/** Просьбы коту со стороны: позвали по имени. */
 object CatWish {
     var now by mutableStateOf(false)
-    var hunt = false
+}
+
+/**
+ * Охота на светлячка. Кошка замечает того, на которого нажали: крадётся, припадает, гонится, прыгает, промахивается и смотрит ему вслед.
+ * Светлячок живёт в лесу (Forest.kt), а куда ему лететь, решает кошка: [at] — точка на экране.
+ */
+object CatHunt {
+    var on = false
+    /** Кошка на виду и ничем не занята. */
+    var ready = false
+    var at = Offset.Zero
+    /** Как резво светлячок слушается: уворачивается быстро, дразнит лениво. */
+    var pull = 4f
+    /** Кошку попросили начать. */
+    internal var asked = false
+
+    fun start(): Boolean { if (on || !ready) return false; asked = true; return true }
+    /** Позвать кошку и сразу начать, как только она выйдет. */
+    fun call() { if (!on) { asked = true; CatWish.now = true } }
+}
+
+/** Позы охоты (cat_hunt.webp), по 4 в ряд: четыре — бег, крадётся, припала, прыжок, сидит и смотрит вверх. */
+private object HuntSheet {
+    const val W = 324; const val H = 250; const val GROUND = 246
+    const val STALK = 4; const val CROUCH = 5; const val LEAP = 6; const val SIT = 7
 }
 
 /** Чёрный кот становится золотым: тени тёплые, блики яркие. */
@@ -117,7 +145,7 @@ private object CatActs {
         List(9) { listOf<Shot>(52 to 0.055f, 53 to 0.055f) }.flatten() + listOf<Shot>(54 to 0.35f, CatSheet.HISS_PEAK to 0.06f, CatSheet.ARCHED to 0.6f) +
         CatSheet.ARCH.reversed().each(0.07f) + (24..26).each(0.055f) + look(0.6f) + blink + CatSheet.LICK.shots(0.09f) + back
 
-    /** Догонял светлячка, а тот улетел вверх: остановился, посмотрел, облизнулся. */
+    /** Светлячок ускользнул: оглянулся на тебя, облизнулся, будто так и надо. */
     fun missed(): List<Shot> = turn + look(1.1f) + blink + look(0.5f) + blink + CatSheet.LICK.shots(0.09f) + back
 
     /** Погладили: сел, зажмурился, мурлычет. */
@@ -146,9 +174,14 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
     val gold = app.prefs.goldCat && app.game.goldCat
     val k = 0.44f * density // пиксель листа на экране
     val catW = CatSheet.W * k
-    val hunt = remember { (CatWish.hunt || !first && Random.nextInt(6) == 0).also { CatWish.hunt = false } } // бежит за светлячком
-    var lost by remember { mutableFloatStateOf(-1f) } // когда светлячок ускользнул
-    val left = remember { !first && Random.nextBoolean() } // идёт справа налево
+    val poses = ImageBitmap.imageResource(R.drawable.cat_hunt)
+    // иногда сама замечает светлячка в пути
+    val whim = remember { if (!first && Random.nextInt(3) == 0) 0.28f + Random.nextFloat() * 0.3f else 9f }
+    var left by remember { mutableStateOf(!first && Random.nextBoolean()) } // идёт справа налево
+    var pose by remember { mutableIntStateOf(-1) } // кадр охоты, -1 — не охотится
+    var high by remember { mutableFloatStateOf(0f) } // прыжок, px
+    var wiggle by remember { mutableFloatStateOf(0f) }
+    var floor by remember { mutableFloatStateOf(0f) } // где земля на экране
     var screen by remember { mutableFloatStateOf(0f) }
     var gone by remember { mutableFloatStateOf(0f) } // пройдено, px
     var frame by remember { mutableIntStateOf(0) }
@@ -161,15 +194,66 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
         if (Feats.blackCatDay(LocalDate.now())) app.game.achieve("black_cat")
         var brave = false // собирается шипеть
         // одна-две остановки в пути
-        val stops = ArrayDeque(if (Random.nextBoolean()) listOf(0.30f + Random.nextFloat() * 0.35f) else listOf(0.24f + Random.nextFloat() * 0.14f, 0.56f + Random.nextFloat() * 0.18f)).also { if (hunt) it.clear() }
+        val stops = ArrayDeque(if (Random.nextBoolean()) listOf(0.30f + Random.nextFloat() * 0.35f) else listOf(0.24f + Random.nextFloat() * 0.14f, 0.56f + Random.nextFloat() * 0.18f))
         var last = 0L
         var held = 0f
+        // охота: когда началась, когда побежала, прыгнула и села
+        var h = -1f; var ran = -1f; var leapt = -1f; var sat = -1f
+        var whimsy = whim
+        try {
         while (screen == 0f || gone < screen + catW) withFrameNanos { n ->
             val dt = if (last == 0L) 0f else ((n - last) / 1e9f).coerceAtMost(0.1f)
             last = n
             time += dt
             val seen = screen > 0f && gone > catW * 0.9f && gone < screen - catW * 0.2f
             if (Meeting.near && !Meeting.noticed && seen && time - petAt > 3.2f) { Meeting.noticed = true; brave = true }
+            val busy = Meeting.noticed || brave || time - petAt < 3.2f
+            CatHunt.ready = seen && !busy && h < 0f && gone < screen - catW * 0.1f
+            if (CatHunt.ready && !CatHunt.on && (CatHunt.asked || gone > whimsy * (screen + catW))) {
+                whimsy = 99f; CatHunt.asked = false; CatHunt.on = true; CatHunt.ready = false; acts.clear(); held = 0f
+                h = time; ran = -1f; leapt = -1f; sat = -1f
+                // туда, где больше места для погони
+                val x = if (left) screen - gone else gone - catW
+                val toLeft = x + catW / 2 > screen / 2
+                if (toLeft != left) { left = toLeft; gone = if (left) screen - x else x + catW }
+            }
+            if (h >= 0f) {
+                val s = time - h; val dir = if (left) -1f else 1f; val dp = density
+                val x = if (left) screen - gone else gone - catW
+                val nose = x + catW * (if (left) 0.06f else 0.94f)
+                fun lead(ahead: Float, up: Float, pull: Float) { CatHunt.at = Offset((nose + dir * ahead * dp).coerceIn(10f * dp, screen - 10f * dp), floor - up * dp); CatHunt.pull = pull }
+                when {
+                    s < 0.7f -> { pose = -1; frame = 0; lead(70f, 96f, 3.2f) } // замерла, увидела
+                    s < 2.1f -> { // крадётся короткими шажками
+                        pose = HuntSheet.STALK; val p = (s - 0.7f) / 0.35f
+                        gone += dt * 34f * dp * (if (p % 1f < 0.55f) 1.5f else 0.2f); wiggle = 0.8f * sin(p * 6.28f)
+                        lead(62f, 62f + 8f * sin(time * 5f), 3.6f)
+                    }
+                    s < 2.95f -> { pose = HuntSheet.CROUCH; wiggle = 1.5f * sin(s * 24f) * smooth((s - 2.1f) / 0.3f); lead(56f, 48f + 9f * sin(time * 6f), 4f) }
+                    leapt < 0f -> {
+                        if (ran < 0f) { ran = time; app.sfx.rustle() }
+                        val r = time - ran; wiggle = 0f
+                        pose = (r / 0.085f).toInt() % 4
+                        gone += dt * 240f * dp * smooth(r / 0.25f + 0.3f)
+                        lead(48f + 16f * sin(time * 7f), 58f + 24f * sin(time * 9f), 11f)
+                        // бежит, пока впереди есть место
+                        if (r > 0.65f && gone > screen - 105f * dp || r > 3f) leapt = time
+                    }
+                    time - leapt < 0.14f -> { pose = HuntSheet.CROUCH; lead(34f, 92f, 9f) }
+                    time - leapt < 0.86f -> {
+                        pose = HuntSheet.LEAP; val u = (time - leapt - 0.14f) / 0.72f
+                        high = 62f * dp * 4f * u * (1f - u); gone += dt * 62f * dp; wiggle = 16f * smooth((u - 0.55f) / 0.45f)
+                        lead(if (u < 0.35f) 6f else 2f, if (u < 0.35f) 128f else 205f, 9f) // выскользнул из-под лап
+                    }
+                    sat < 0f -> { pose = 2; high = 0f; wiggle = 0f; if (time - leapt > 1.0f) { sat = time; app.sfx.rustle() }; lead(4f, 215f, 5f) }
+                    time - sat < 3.2f -> {
+                        pose = HuntSheet.SIT; val u = time - sat
+                        CatHunt.at = Offset((nose + dir * (12f + 34f * sin(u * 2.6f)) * dp).coerceIn(10f * dp, screen - 10f * dp), floor - (215f + 24f * u + 22f * cos(u * 2.6f)) * dp); CatHunt.pull = 5f
+                    }
+                    else -> { pose = -1; h = -1f; CatHunt.on = false; acts += CatActs.missed(); stops.clear() }
+                }
+                return@withFrameNanos
+            }
             if (acts.isNotEmpty()) {
                 held += dt
                 while (acts.isNotEmpty() && held >= acts.first().second) { held -= acts.first().second; acts.removeFirst() }
@@ -180,9 +264,7 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
             held = 0f
             val lap = CatSheet.STRIDE * k
             val was = (gone / lap).toInt()
-            // за светлячком почти бежит
-            gone += dt * lap / (if (hunt && lost < 0f) 0.62f else 1.25f)
-            if (hunt && lost < 0f && screen > 0f && gone > 0.62f * (screen + catW) && (gone / lap).toInt() != was) { lost = time; gone = (gone / lap).toInt() * lap; acts += CatActs.missed() }
+            gone += dt * lap / 1.25f
             if (brave && (gone / lap).toInt() != was) { brave = false; gone = (gone / lap).toInt() * lap; acts += CatActs.hiss() }
             // останавливается только на целом шаге, чтобы лапы не прыгали
             else if (screen > 0f && stops.isNotEmpty() && gone > stops.first() * (screen + catW) && (gone / lap).toInt() != was) {
@@ -190,16 +272,17 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
             }
             frame = acts.firstOrNull()?.first ?: ((gone / lap % 1f) * CatSheet.STEPS).toInt() % CatSheet.STEPS
         }
+        } finally { CatHunt.on = false; CatHunt.ready = false }
         onGone()
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth().height(140.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(140.dp).onGloballyPositioned { floor = it.boundsInRoot().bottom - (CatSheet.H - CatSheet.GROUND) * k }) {
         screen = constraints.maxWidth.toFloat()
         val x = if (left) screen - gone else gone - catW
         val petted = time - petAt < 3.2f
         Box(
             Modifier.align(Alignment.BottomStart).offset { IntOffset(x.toInt(), 0) }.size((catW / density).dp, (CatSheet.H * k / density).dp)
-                .clickable(remember { MutableInteractionSource() }, null, enabled = !petted && !Meeting.noticed) {
+                .clickable(remember { MutableInteractionSource() }, null, enabled = !petted && !Meeting.noticed && pose < 0) {
                     hint = CatMood.pet()
                     petAt = time
                     val standing = acts.isNotEmpty()
@@ -215,6 +298,13 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
                     drawCircle(Brush.radialGradient(listOf(Color(0x99000005), Color(0x4D000005), Color.Transparent), Offset(size.width * 0.52f, ground), size.width * 0.36f), size.width * 0.36f, Offset(size.width * 0.52f, ground))
                 }
                 scale(if (left) -1f else 1f, 1f, Offset(size.width / 2, 0f)) {
+                    if (pose >= 0) {
+                        val w = HuntSheet.W * k; val tall = HuntSheet.H * k; val x = (size.width - w) / 2; val y = ground - HuntSheet.GROUND * k - high
+                        rotate(wiggle, Offset(size.width / 2, ground - high - 30f * k)) {
+                            drawImage(poses, IntOffset(pose % 4 * HuntSheet.W, pose / 4 * HuntSheet.H), IntSize(HuntSheet.W, HuntSheet.H), IntOffset(x.toInt(), y.toInt()), IntSize(w.toInt(), tall.toInt()), colorFilter = if (gold) GOLD_FUR else null, filterQuality = FilterQuality.Medium)
+                        }
+                        return@scale
+                    }
                     val at = IntOffset(frame % CatSheet.COLS * CatSheet.W, frame / CatSheet.COLS * CatSheet.H)
                     drawImage(
                         sheet, at, IntSize(CatSheet.W, CatSheet.H),
@@ -226,15 +316,6 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
                 val u = (time - petAt - 0.5f - i * 0.25f) / 1.7f
                 if (u in 0f..1f) Text("❤", Modifier.offset(((if (left) 18 else 84) + i * 9).dp, (-4 - 36 * u).dp), color = Color(0xFFFB7185).copy(alpha = if (u < 0.2f) u * 5 else 1f - (u - 0.2f) / 0.8f), fontSize = 15.sp)
             }
-        }
-        if (hunt && (lost < 0f || time - lost < 2.6f)) Canvas(Modifier.matchParentSize()) {
-            // светлячок держится у самого носа, а потом взмывает вверх
-            val up = if (lost < 0f) 0f else smooth((time - lost) / 2.6f)
-            val nose = x + catW * (if (left) 0.06f else 0.94f)
-            val c = Offset(nose + (if (left) -1 else 1) * (26f + 12f * sin(time * 3.1f) - 40f * up) * density, size.height - (74f + 13f * sin(time * 4.7f) + 210f * up) * density)
-            val a = (1f - smooth((up - 0.7f) / 0.3f)) * (0.8f + 0.2f * sin(time * 9f))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFC452).copy(alpha = 0.55f * a), Color(0xFFFFB142).copy(alpha = 0.14f * a), Color.Transparent), c, 17f * density), 17f * density, c)
-            drawCircle(Color(0xFFFFFBEB).copy(alpha = a), 3f * density, c)
         }
         if (hint && time - petAt < 4.5f) {
             val shape = RoundedCornerShape(50)

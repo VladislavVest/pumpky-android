@@ -122,8 +122,8 @@ private fun BoxScope.Scene(n: Int) = when (n) {
     }
     else -> {
         Art(R.drawable.ghost_lady, 150.dp, Modifier.align(Alignment.CenterStart).padding(start = 6.dp))
-        Art(R.drawable.folk_witch, 170.dp, Modifier.align(Alignment.TopEnd))
-        Art(R.drawable.folk_hedgehog, 120.dp, Modifier.align(Alignment.BottomEnd).padding(end = 26.dp))
+        Art(R.drawable.witch_fly, 170.dp, Modifier.align(Alignment.TopEnd))
+        Art(R.drawable.hog1, 120.dp, Modifier.align(Alignment.BottomEnd).padding(end = 26.dp))
     }
 }
 

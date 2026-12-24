@@ -44,7 +44,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
-import com.vladislavvest.pumpky.data.Shape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -85,6 +84,10 @@ private class Firefly(i: Int) {
     var speed = 1f
     var theme = 0
     var pos = Offset.Zero
+    /** Насколько отлетел от своего круга: после погони возвращается плавно. */
+    var away = Offset.Zero
+    /** За ним гонится кошка. */
+    var prey = false
 
     companion object {
         // доли экрана
@@ -205,6 +208,8 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     val rain = Rain.shared
     val drops = remember(raining, scene) { if (raining) Rain.looks(scene) else emptyList() }
     val moonTaps = remember { Taps(3) }
+    // светлячки выключены, а кошка всё равно хочет поохотиться
+    val lure = remember { Firefly(1) }
     val caught = remember { ArrayDeque<Float>() }
     var bolt by remember { mutableStateOf<Bolt?>(null) }
     var last by remember { mutableFloatStateOf(0f) }
@@ -212,13 +217,16 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     var ghost by remember { mutableStateOf<Ghost?>(null) }
     var whirlAt by remember { mutableFloatStateOf(-100f) }
     var tollAt by remember { mutableFloatStateOf(-1000f) }
-    fun callGhost() { ghost = Ghost.next(app.resources, app.game.world.stats.ghosts).also { g -> app.game.metGhost(g.met.map { it.name }) } }
+    // пока один призрак здесь, второго не зовём
+    fun callGhost() { if (ghost == null) ghost = Ghost.next(app.resources, app.game.world.stats.ghosts).also { g -> app.game.metGhost(g.met.map { it.name }) } }
 
     if (front) {
         val calls = remember { Triple(Pranks.courier, Pranks.shaken, Pranks.midnight) }
         LaunchedEffect(Pranks.courier) { if (Pranks.courier != calls.first) courier.call() }
-        LaunchedEffect(Pranks.shaken) { if (Pranks.shaken != calls.second) { whirlAt = clock(); app.sfx.gust(); delay(900); app.sfx.gust(); delay(3_200); app.sfx.rustle() } }
-        LaunchedEffect(Pranks.midnight) { if (Pranks.midnight != calls.third) { tollAt = clock(); repeat(BELLS) { app.sfx.bell(); delay((BELL_GAP * 1000).toLong()) } } }
+        LaunchedEffect(Pranks.shaken) { if (Pranks.shaken != calls.second && clock() - whirlAt !in 0f..WHIRL) { whirlAt = clock(); app.sfx.gust(); delay(900); app.sfx.gust(); delay(3_200); app.sfx.rustle() } }
+        LaunchedEffect(Pranks.midnight) { if (Pranks.midnight != calls.third && clock() - tollAt !in 0f..BELLS * BELL_GAP) { tollAt = clock(); repeat(BELLS) { app.sfx.bell(); delay((BELL_GAP * 1000).toLong()) } } }
+        val ghosts = remember { Pranks.ghost }
+        LaunchedEffect(Pranks.ghost) { if (Pranks.ghost != ghosts) callGhost() }
         ShakeListener { Pranks.shaken++ }
         MidnightWatch()
         LaunchedEffect(test, Pranks.again) { if (test != null) { delay(900); test.run(living, clock(), stage) } }
@@ -233,7 +241,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     LaunchedEffect(prefs.rain, prefs.snow, prefs.leaves, prefs.sparks) {
         if (front && prefs.rain > 0 && prefs.snow > 0 && prefs.leaves > 0 && prefs.sparks > 0) app.game.achieve("elements")
     }
-    LaunchedEffect(prefs.rain, prefs.muted, prefs.sfx, prefs.volume, prefs.weatherVolume) { app.sfx.syncRain() }
+    LaunchedEffect(prefs.rain, prefs.muted, prefs.sfx, prefs.volume, prefs.rainVolume) { app.sfx.syncRain() }
 
     Box(
         modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap, own, living) {
@@ -248,6 +256,8 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 if (near != null && hypot(near.pos.x - p.x, near.pos.y - p.y) < 34.dp2px(density)) {
                     near.burstAt = t; near.boostUntil = t + 2.2f; near.theme = BURSTS.indices.random()
                     app.sfx.firefly()
+                    // кошка рядом — заметит именно его
+                    if (CatHunt.start()) { flies.forEach { it.prey = false }; near.prey = true }
                     caught += t; while (caught.first() < t - 60f) caught.removeFirst()
                     if (caught.size >= 10) app.game.achieve("flies10")
                 } else {
@@ -277,6 +287,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 living?.touchedAt = clock()
+                if (!down.isConsumed && living != null) {
+                    val f = living.fit(Size(size.width.toFloat(), size.height.toFloat()))
+                    if (living.grab(f.toImage(down.position), 26.dp2px(density) / f.k, clock(), stage)) { down.consume(); return@awaitEachGesture }
+                }
                 var to = down.position
                 var moved = false
                 while (true) {
@@ -322,7 +336,9 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 courier.run { draw(t, stage, living?.ravenHome == true, (living?.fit(size) ?: Fit(size, IMG_W, IMG_H)).k) }
                 whirl(t - whirlAt)
             }
+            if (CatHunt.on) { if (flies.none { it.prey }) (flies.minByOrNull { (it.pos - CatHunt.at).getDistance() } ?: lure.also { it.pos = Offset(size.width * 0.5f, size.height * 0.4f) }).run { prey = true; theme = 0; app.sfx.firefly() } }
             flies.forEach { fly(it, t, dt) }
+            if (flies.isEmpty() && (CatHunt.on || lure.away.getDistance() > 4f)) fly(lure, t, dt)
             if (raining && front) { rain.step(minOf(dt, 0.05f), size.width / density, size.height / density, prefs.rain); rain.run { draw(t, drops) } }
         }
         // кого-то можно поймать прямо поверх карточек
@@ -331,7 +347,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
             Box(Modifier.offset {
                 clock()
                 courier.at?.let { IntOffset((it.x - half).toInt(), (it.y - half).toInt()) } ?: IntOffset(-9999, -9999)
-            }.size(FLYER).pointerInput(courier) { detectTapGestures { courier.catch(stage) } })
+            }.size(FLYER).pointerInput(courier) {
+                // ловим сразу, как палец коснулся: ворон летит, ждать некогда
+                awaitEachGesture { val d = awaitFirstDown(); if (courier.at != null) { d.consume(); courier.catch(stage) } }
+            })
         }
         ghost?.let { g -> key(g) { GhostVisit(g, clock) { if (ghost === g) ghost = null } } }
         if (bolt != null) Canvas(Modifier.fillMaxSize()) { val t = clock(); bolt?.run { drawFlash(t) } }
@@ -339,7 +358,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
 }
 
 /** Место для пальца вокруг летящего ворона. */
-private val FLYER = 132.dp
+private val FLYER = 200.dp
 
 private fun Int.dp2px(density: Float) = this * density
 
@@ -451,7 +470,10 @@ private fun DrawScope.fly(f: Firefly, t: Float, dt: Float) {
     f.speed += if (t < f.boostUntil) (3.2f - f.speed) * minOf(1f, dt * 6.5f) else (1f - f.speed) * minOf(1f, dt * 0.85f)
     f.progress = (f.progress + dt / f.lap * f.speed) % 1f
     val p = loop(f.points, f.progress)
-    f.pos = Offset(p.x * size.width, p.y * size.height)
+    val home = Offset(p.x * size.width, p.y * size.height)
+    if (f.prey && !CatHunt.on) f.prey = false
+    if (f.prey) { f.pos += (CatHunt.at - f.pos) * minOf(1f, dt * CatHunt.pull); f.away = f.pos - home; f.burstAt = t - 0.4f }
+    else { f.away *= 1f - minOf(1f, dt * 1.1f); f.pos = home + f.away }
     val since = t - f.burstAt
     val burst = when { since < 1.4f -> 0.85f + 0.15f * sin(since * 14f); since < 3.2f -> 1f - (since - 1.4f) / 1.8f; else -> 0f }.coerceIn(0f, 1f)
     val calm = 0.62f + 0.38f * sin(t * 0.9f + f.phase)
@@ -567,14 +589,11 @@ private fun rememberFxClock(): () -> Float {
 
 // ---------- Летучие мыши и привидение ----------
 
-private val BAT_L = "M17 9 C12 2 6 2 0 6 C4 7 5 10 4 13 C8 10 12 11 15 12 Z"
-private val BAT_R = "M17 9 C22 2 28 2 34 6 C30 7 29 10 30 13 C26 10 22 11 19 12 Z"
-
 /** Стая летучих мышей: цель достигнута или лопнула последняя тыква. */
 @Composable
 fun Bats(onDone: () -> Unit) {
     val clock = rememberFxClock()
-    val wings = remember { listOf(BAT_L, BAT_R).map { Shape(it, 0xFF0B0F1A, 0x668EA2C4, 0.7f) }.pieces() }
+    val sheet = remember { art(R.drawable.bats) }
     val bats = remember { List(8) { floatArrayOf(Random.nextFloat() * 0.25f + 0.62f, 0.3f + Random.nextFloat() * 0.4f, 0.2f + Random.nextFloat() * 0.25f, 1.3f + Random.nextFloat() * 1.1f, it * 0.18f + Random.nextFloat() * 0.2f) } }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(6000); onDone() }
     Canvas(Modifier.fillMaxSize()) {
@@ -585,14 +604,7 @@ fun Bats(onDone: () -> Unit) {
             val v = 1 - u
             val x = (v * v * -0.15f + 2 * v * u * x1 + u * u * 1.2f) * size.width
             val y = (v * v * y0 + 2 * v * u * y1 + u * u * -0.08f) * size.height
-            val flap = 0.3f + 0.7f * cos(t * 17f + delay * 9)
-            translate(x, y) {
-                scale(sc * density, sc * density, Offset.Zero) {
-                    scale(1f, flap, Offset(17f, 9f)) { drawPieces(wings) }
-                    drawOval(Color(0xFF111827), Offset(14f, 6f), Size(6f, 8f))
-                    drawCircle(Color(0xFFF87171), 0.8f, Offset(16f, 8.5f)); drawCircle(Color(0xFFF87171), 0.8f, Offset(18f, 8.5f))
-                }
-            }
+            bat(sheet, Offset(x, y), sc * density * 0.30f, t * 17f + delay * 9, 10f * sin(t * 4f + delay * 5), smooth(u / 0.05f))
         }
     }
 }

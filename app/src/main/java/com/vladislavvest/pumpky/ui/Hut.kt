@@ -21,6 +21,7 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Избушка на курьих ногах. Картинка лежит на гибкой сетке, поэтому дом качается и переступает, а фонарь висит и колышется.
@@ -61,7 +62,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     private var lean = 0f; private var drop = 0f; private var liftL = 0f; private var liftR = 0f; private var swing = 0f
 
     // приколы
-    private val witch by lazy { picture(R.drawable.folk_witch) }
+    private val witch = Witch(res)
     private val hand by lazy { Sheet(dusky(bitmap(R.drawable.folk_hand)), 0f, 0f, 6, 10) }
     private val broom by lazy { picture(R.drawable.broom) }
     private val broomGone by lazy { picture(R.drawable.broom_gone) }
@@ -81,8 +82,8 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     private val sweepSoon = Chance(90f, 200f)
 
     override val tricks = listOf(
-        Trick(tr("Зелёный дым и ведьма из трубы", "Green smoke and a witch from the chimney")) { t, s -> brew(t, s) },
-        Trick(tr("Рука из болота", "The hand from the swamp")) { t, s -> handPlace = Offset(300f, 1470f); wave(t, s) },
+        Trick(tr("Ведьма из трубы (поймай её пальцем)", "A witch from the chimney (catch her)")) { t, s -> brew(t, s) },
+        Trick(tr("Рука из болота", "The hand from the swamp")) { t, s -> wave(Offset(300f, 1470f), t, s) },
         Trick(tr("Мухоморы: всё плывёт", "Toadstools: everything floats")) { t, s -> swim(t, s) },
         Trick(tr("Стук в дверь", "Knock on the door")) { t, s -> door(t, s) },
         Trick(tr("Веник метёт сам", "The broom sweeps by itself")) { t, s -> sweep(t, s) },
@@ -90,14 +91,20 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     )
 
     private fun brew(t: Float, stage: Stage) {
-        if (t - greenAt in 0f..BREW) return
+        if (t - greenAt in 0f..BREW || witch.busy(t)) return
         greenAt = t
-        stage.sfx.whisper(); stage.after(2_600) { stage.sfx.gust() }; stage.after(3_600) { stage.sfx.caw(0.5f) }
+        stage.sfx.whisper()
+        stage.after(2_400) {
+            Witch.chimney(IMAGE_W, Offset(653f, 215f), moon) { way, secs, loop -> witch.launch(clock, way, secs, loop) }
+            stage.sfx.gust()
+            if (Random.nextBoolean()) stage.after(1_000) { stage.sfx.laugh(0.35f) }
+        }
     }
 
-    private fun wave(t: Float, stage: Stage) {
+    /** Пока рука торчит, её никто не дёргает: следующая вынырнет, когда эта уйдёт под воду. */
+    private fun wave(at: Offset, t: Float, stage: Stage) {
         if (t - handAt in 0f..HAND) return
-        handAt = t
+        handAt = t; handPlace = at
         stage.sfx.splash(); stage.after(((HAND - 1f) * 1000).toLong()) { stage.sfx.splash() }
     }
 
@@ -141,11 +148,13 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
             p.x in 405f..488f && p.y in 490f..628f -> sweep(t, stage)
             near(p, Offset(805f, 1290f), max(82f, minR)) || near(p, Offset(738f, 1370f), max(48f, minR)) || near(p, Offset(840f, 1455f), max(48f, minR)) -> swim(t, stage)
             t - frogAt !in 0f..FROG && near(p, PADS[frogTo] + Offset(0f, -22f), max(50f, minR)) -> leap(t, stage)
-            p.y in 1300f..1640f && p.x in 60f..590f -> { handPlace = Offset(p.x.coerceIn(170f, 470f), p.y.coerceIn(1370f, 1600f)); wave(t, stage) }
+            p.y in 1300f..1640f && p.x in 60f..590f -> wave(Offset(p.x.coerceIn(170f, 470f), p.y.coerceIn(1370f, 1600f)), t, stage)
             else -> return false
         }
         return true
     }
+
+    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = witch.tap(p, minR, t, stage)
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         val sfx = stage.sfx
@@ -231,13 +240,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         broom(f, t, dt)
         frog(f, t)
         swampHand(f, t)
-        val b = t - greenAt - 2.4f
-        if (b in 0f..WITCH) {
-            // вылетает из трубы маленькой и проносится мимо луны
-            val u = b / WITCH; val v = u * u * (1.7f - 0.7f * u)
-            val x = 653f - 950f * v; val y = 215f - 45f * sin(v * 3.1f)
-            sprite(witch, f, x, y + 60f + 90f * smooth(u * 2f), 60f + 260f * smooth(u * 1.5f), flip = true, turn = 10f - 14f * u + 4f * sin(t * 2.6f), alpha = smooth(u / 0.08f), tint = NIGHT)
-        }
+        witch.run { draw(f, t) }
         val d = t - doorAt
         if (d in 0.8f..3.4f) bubble(answer, house(345f, 480f, f), smooth((d - 0.8f) / 0.2f) * (1f - smooth((d - 3.1f) / 0.3f)))
         if (trip > 0f) rainbow(t)
@@ -367,9 +370,9 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         private val WINDOW = Offset(648f, 551f)
         private val LAMP = Offset(171f, 582f)
         private val EYES = listOf(Offset(629f, 562f), Offset(663f, 571f))
+        private const val IMAGE_W = 941f
         private const val HOOK_Y = 528f
         private const val BREW = 9f
-        private const val WITCH = 4.6f
         private const val HAND = 6f
         private const val TRIP = 60f
         private const val SWEEP = 6f

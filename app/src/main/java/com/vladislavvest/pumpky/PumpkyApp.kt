@@ -40,11 +40,20 @@ class PumpkyApp : Application() {
         own.sync()
     }
 
+    /** «Выход»: приложение закрыто и убрано из недавних, музыка молчит. Запущенные таймеры помнят время сами. */
+    fun exit(ctx: Context) {
+        music.leave()
+        var c: Context? = ctx
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        (c as? android.app.Activity)?.finishAndRemoveTask()
+    }
+
     companion object {
         lateinit var instance: PumpkyApp private set
 
         const val SUPPORT_URL = "https://boosty.to/vestimo/donate"
         const val FEEDBACK_URL = "https://t.me/vestimo_studio"
+        const val CROWBOX_URL = "https://github.com/VladislavVest/Crowbox/releases/latest"
         const val PRIVACY_URL = "https://github.com/VladislavVest/pumpky-android/blob/main/PRIVACY.md"
         const val DESKTOP_URL = "https://github.com/VladislavVest/pumpky/releases/latest"
 

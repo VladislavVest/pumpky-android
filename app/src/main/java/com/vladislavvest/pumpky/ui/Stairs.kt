@@ -1,10 +1,13 @@
 package com.vladislavvest.pumpky.ui
 
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.ColorMatrixColorFilter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -21,8 +24,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.random.Random
 
-/** Старая лестница. Четыре факела гасятся и зажигаются; погасишь все, и наверху появится кто-то с фонарём. */
+/** Старая лестница. Факелы гасятся и меняют цвет, ступени поют, из арки летят мыши; погасишь все огни, и наверху появится кто-то с фонарём. */
 class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.stairs_sky, bias = 0.56f) {
     override val moon = Offset(798f, 134f)
     override val moonR = 67f
@@ -37,6 +41,11 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         var lit = true
         var dark = 0f
         var changed = -100f
+        /** Цвет огня: 0 — обычный, дальше [FLAMES]. */
+        var hue = 0
+        var tinted = 0f
+        /** Задуло сквозняком: сам разгорится в этот миг. */
+        var relight = -1f
     }
 
     private val torches = listOf(
@@ -45,8 +54,8 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         Torch(R.drawable.flame1, 120f, 736f, 864f, 76f, R.drawable.torch1, 0f, 308f, 4.4f),
         Torch(R.drawable.flame2, 764f, 892f, 1036f, 78f, R.drawable.torch2, 106f, 419f, 1.2f),
     )
-    private val guest = bitmap(R.drawable.guest).asImageBitmap()
-    private val lantern = bitmap(R.drawable.lantern).asImageBitmap()
+    /** Стоит, наклоняется, поклонился, машет рукой. */
+    private val guests by lazy { listOf(R.drawable.guest1, R.drawable.guest2, R.drawable.guest3, R.drawable.guest4).map { picture(it) } }
     private var darkAt = -100f
     private var seen = 0f
 
@@ -63,17 +72,95 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
     private var look = Offset.Zero
     private val rollSoon = Chance(60f, 140f)
 
+    // ступени поют
+    private val sung = FloatArray(BANDS.size) { -100f }
+    // мыши из арки
+    private val bats by lazy { picture(R.drawable.bats) }
+    private class Bat(val go: Float, val dur: Float, val bend: Offset, val to: Offset, val size: Float, val flap: Float, val phase: Float)
+    private var batsAt = -100f
+    private var flock = emptyList<Bat>()
+    // паук на паутинке
+    private val spider by lazy { picture(R.drawable.spider) }
+    private var spiderAt = -100f
+    private var spiderLow = 420f
+    private var spiderFled = -100f
+    private val spiderSoon = Chance(50f, 120f)
+    // скелет за валуном
+    private val bones by lazy { listOf(R.drawable.bones1, R.drawable.bones2, R.drawable.bones4).map { picture(it) } }
+    private val headless by lazy { SkullArt(bitmap(R.drawable.bones3)) }
+    private var bonesAt = -100f
+    private var headAt = -100f
+    private val bonesSoon = Chance(70f, 150f)
+    // сквозняк
+    private val draughtSoon = Chance(60f, 140f)
+    private var clock = 0f
+
     override val tricks = listOf(
         Trick(tr("Портал в арке", "Portal in the arch")) { t, s -> open(t, s) },
         Trick(tr("Тыква катится по ступеням", "A pumpkin rolls down the steps")) { t, s -> roll(t, s) },
         Trick(tr("Дерево открывает глаз", "The tree opens an eye")) { t, s -> stare(EYE, t, s) },
+        Trick(tr("Ступени поют (нажимай на них)", "The steps sing (tap them)")) { t, s -> TUNE.forEachIndexed { i, (n, at) -> s.after((at * 1000).toLong()) { sing(n, clock, s) } } },
+        Trick(tr("Мыши вылетают из арки", "Bats fly out of the arch")) { t, s -> burst(t, s) },
+        Trick(tr("Паук спускается (нажми на него)", "A spider comes down (tap it)")) { t, _ -> weave(t) },
+        Trick(tr("Скелет за валуном (нажми на него)", "A skeleton behind the boulder (tap it)")) { t, s -> rise(t, s) },
+        Trick(tr("Цветной огонь (держи палец на факеле)", "Coloured fire (hold a finger on a torch)")) { t, s -> torches.forEachIndexed { i, o -> if (o.lit) o.hue = i % FLAMES.size + 1 }; s.sfx.ignite() },
+        Trick(tr("Сквозняк гасит факел", "A draught blows out a torch")) { t, s -> draught(t, s) },
         Trick(tr("Гость с фонарём приходит и кланяется", "The lantern guest comes and bows")) { t, s ->
+            if (seen > 0.05f || torches.none { it.lit }) return@Trick
             torches.forEach { it.lit = false; it.changed = t }; darkAt = t - 1.6f; bowed = false; climb = 0; s.sfx.putOut()
             s.after(3_500) { bow(t + 3.5f, s) }
         },
     )
 
+    /** Ступенька загорается и звучит. Чем выше, тем выше нота. */
+    private fun sing(i: Int, t: Float, stage: Stage) {
+        sung[i] = t
+        stage.sfx.note(SCALE[i % SCALE.size])
+    }
+
+    private fun burst(t: Float, stage: Stage) {
+        if (t - batsAt in 0f..BATS) return
+        batsAt = t
+        flock = List(13) { i ->
+            val side = if (i % 2 == 0) 1f else -1f
+            Bat(Random.nextFloat() * 1.3f, 1.9f + Random.nextFloat() * 1.3f, Offset(509f + side * (60f + 260f * Random.nextFloat()), 330f + 420f * Random.nextFloat()),
+                Offset(470f + side * (560f + 250f * Random.nextFloat()), -150f + 1100f * Random.nextFloat()), 0.9f + 1.5f * Random.nextFloat(), 15f + 6f * Random.nextFloat(), Random.nextFloat() * 6f)
+        }
+        stage.sfx.squeak(); stage.sfx.wings(); stage.after(600) { stage.sfx.squeak() }; stage.after(900) { stage.sfx.wings() }
+    }
+
+    private fun weave(t: Float) {
+        if (spiderOut(t)) return
+        spiderAt = t; spiderFled = -100f; spiderLow = 330f + Random.nextFloat() * 190f
+    }
+    private fun spiderOut(t: Float) = t - spiderAt in 0f..SPIDER && !(spiderFled > 0f && t - spiderFled > 1.2f)
+    /** На какой высоте паук: спускается рывками, внизу покачивается. */
+    private fun spiderY(t: Float): Float {
+        val s = t - spiderAt
+        val down = smooth(s / 3.6f) + 0.03f * sin(s * 5f) * (1f - smooth(s / 3.6f))
+        val back = smooth((s - SPIDER + 3f) / 3f)
+        val y = 60f + (spiderLow - 60f) * down * (1f - back) + 5f * sin(t * 1.4f)
+        return if (spiderFled > 0f) y + 14f * sin(min(1f, (t - spiderFled) / 0.18f) * 3.14f) - 620f * smooth((t - spiderFled - 0.12f) / 0.9f) else y
+    }
+
+    private fun rise(t: Float, stage: Stage?) {
+        if (t - bonesAt in 0f..bonesEnd()) return
+        bonesAt = t; headAt = -100f
+        stage?.run { sfx.bones() }
+    }
+    /** Пока держит голову в руках, не прячется. */
+    private fun bonesEnd() = if (headAt > 0f) headAt - bonesAt + HEAD + 1.6f else BONES
+
+    /** Один факел задуло. Через несколько секунд разгорится сам. */
+    private fun draught(t: Float, stage: Stage?) {
+        if (torches.any { !it.lit } || t - portalAt in 0f..PORTAL) return
+        val o = torches.random()
+        o.lit = false; o.changed = t; o.relight = t + 7f + Random.nextFloat() * 3f
+        stage?.run { sfx.gust(0.3f); sfx.putOut() }
+    }
+
     private fun open(t: Float, stage: Stage) {
+        if (t - portalAt in 0f..PORTAL) return
         portalAt = t
         stage.sfx.portal(); stage.after(1_200) { stage.sfx.gust() }
         stage.say(tr("Портал открыт. Кто-то его ждал", "The portal is open. Someone was waiting for it"))
@@ -109,19 +196,43 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         return Triple(Offset(a.x + (b.x - a.x) * v, a.y + (b.y - a.y) * v - hop), 300f * k, (t - rollAt) * 210f)
     }
 
+    /** Подержал палец на горящем факеле: огонь меняет цвет. */
+    override fun hold(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+        val o = torches.filter { (p - it.at).getDistance() < max(it.high * 0.62f, minR) }.minByOrNull { (p - it.at).getDistance() } ?: return false
+        if (!o.lit) return false
+        o.hue = (o.hue + 1) % (FLAMES.size + 1)
+        stage.sfx.ignite()
+        return true
+    }
+
+    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+        if (!spiderOut(t) || spiderFled > 0f || (p - Offset(WEB_X, spiderY(t) + 25f)).getDistance() > max(70f, minR * 1.3f)) return false
+        spiderFled = t; stage.sfx.rustle()
+        return true
+    }
+
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         if (t - rollAt in 0f..ROLL && rolling(t).let { (c, w, _) -> (p - Offset(c.x, c.y - w * 0.4f)).getDistance() < max(w * 0.6f, minR * 1.4f) }) {
             if (t - hopAt > 0.6f) { hopAt = t; stage.sfx.pop(false) }
             return Hit.DONE
         }
-        if (seen > 0.6f && !bowed && p.x in 470f..590f && p.y in 490f..650f) { bow(t, stage); return Hit.DONE }
+        if (seen > 0.6f && p.x in 440f..610f && p.y in 470f..650f) { bow(t, stage); return Hit.DONE }
+        if (t - bonesAt in 0f..bonesEnd() && p.x in 60f..400f && p.y in 880f..1170f) {
+            if (t - bonesAt > 0.8f && headAt < 0f) { headAt = t; stage.sfx.bones(); stage.after(2_600) { stage.sfx.bones() }; stage.after(5_700) { stage.sfx.knock() } }
+            return Hit.DONE
+        }
         // у факела ловим и пламя, и чашу
         val torch = torches.filter { (p - it.at).getDistance() < max(it.high * 0.62f, minR) }.minByOrNull { (p - it.at).getDistance() }
         if (torch == null) {
+            if (torches.any { it.lit } && p.x in 440f..585f && p.y in 310f..625f) { burst(t, stage); return Hit.DONE }
+            BANDS.indices.firstOrNull { i -> BANDS[i].let { p.y >= it[0] && p.y < it[1] && p.x in it[2]..it[3] } }?.let { sing(it, t, stage); return Hit.DONE }
+            if (p.x in 50f..390f && p.y in 1090f..1330f) { rise(t, stage); return Hit.DONE }
             if (p.x in 90f..350f && p.y in 520f..790f || (p - EYE).getDistance() < max(90f, minR)) { stare(p, t, stage); return Hit.DONE }
             return Hit.NONE
         }
         torch.lit = !torch.lit; torch.changed = t
+        if (torch.relight > 0f) { torch.relight = -1f; if (torch.lit) { stage.sfx.ignite(); return Hit.DONE } }
+        if (!torch.lit) { torch.hue = 0; torches.forEach { it.relight = -1f } }
         if (torch.lit) stage.sfx.ignite() else stage.sfx.putOut()
         if (torches.none { it.lit }) {
             darkAt = t; bowed = false; climb = 0
@@ -137,12 +248,19 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
 
     override fun DrawScope.draw(f: Fit, t: Float, dt: Float) {
         place(image, f, 0f, 0f)
+        clock = t
+        if (draughtSoon.due(dt)) draught(t, null)
         for (o in torches) {
+            if (o.relight in 0f..t) { o.relight = -1f; o.lit = true; o.changed = t }
+            o.tinted += ((if (o.hue > 0) 1f else 0f) - o.tinted) * min(1f, dt * 5f)
             o.dark += ((if (o.lit) 0f else 1f) - o.dark) * min(1f, dt * (if (o.lit) 4f else 6f))
             place(o.off, f, o.offX, o.offY, alpha = max(o.dark, 0.30f * flicker(t + o.phase * 7, 4.3f + o.phase * 0.3f)))
         }
         if (t - portalAt in 0f..PORTAL) portal(f, t)
-        val ready = torches.none { it.lit } && t - darkAt > 1.6f && !(bowed && t - bowAt > 2.4f)
+        steps(f, t)
+        if (spiderSoon.due(dt)) weave(t)
+        if (bonesSoon.due(dt)) rise(t, null)
+        val ready = torches.none { it.lit } && t - darkAt > 1.6f && !(bowed && t - bowAt > 5.4f)
         seen += ((if (ready) 1f else 0f) - seen) * min(1f, dt * (if (ready) 0.9f else 5f))
         if (seen > 0.01f) visitor(f, t)
         torches.forEach { fire(it, f, t) }
@@ -154,6 +272,9 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
             }
         }
         treeEye(f, t)
+        skeleton(f, t)
+        flight(f, t)
+        dangle(f, t)
         if (rollSoon.due(dt)) roll(t, null)
         if (t - rollAt in 0f..ROLL) {
             val (c, w, turn) = rolling(t)
@@ -235,10 +356,12 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         if (live > 0.02f) {
             val c = f.toScreen(o.at.x, o.at.y - o.high * 0.2f)
             val r = o.high * (1.25f + 0.2f * flicker(t + o.phase, 5f)) * f.k
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFA63D).copy(alpha = 0.22f * live), Color(0xFFFF6A00).copy(alpha = 0.07f * live), Color.Transparent), c, r), r, c)
+            val warm = 1f - o.tinted; val cold = FLAMES[(o.hue - 1).coerceAtLeast(0)]
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFA63D).copy(alpha = 0.22f * live * warm), Color(0xFFFF6A00).copy(alpha = 0.07f * live * warm), Color.Transparent), c, r), r, c)
+            if (o.tinted > 0.02f) drawCircle(Brush.radialGradient(listOf(cold.copy(alpha = 0.42f * live * o.tinted), cold.copy(alpha = 0.13f * live * o.tinted), Color.Transparent), c, r * 1.35f), r * 1.35f, c)
             // волны бегут по огню снизу вверх: у чаши он держится, кончик пляшет
             val tall = live * (0.94f + 0.16f * sin(t * 6.1f + o.phase) * sin(t * 2.3f + o.phase * 2))
-            mesh(o.flame, f, min(1f, live * 1.6f)) { i ->
+            mesh(o.flame, f, min(1f, live * 1.6f), if (o.hue > 0) DYES[o.hue - 1] else null) { i ->
                 val h = ((o.bottom - py[i]) / o.high).coerceIn(0f, 1f)
                 val loose = h.pow(1.25f)
                 dx = o.w * loose * (0.17f * sin(t * 7.4f - h * 5.5f + o.phase) + 0.08f * sin(t * 13.1f - h * 11f + o.phase * 3))
@@ -247,7 +370,7 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
             repeat(5) { i -> // искры
                 val u = (t * (0.45f + 0.09f * i) + i * 0.37f + o.phase) % 1f
                 val p = f.toScreen(o.at.x + o.w * (0.30f * sin(i * 2.4f + o.phase) + 0.22f * sin(u * 7f + i)), o.bottom - o.high * (0.35f + 1.15f * u))
-                drawCircle(Color(0xFFFFB14A).copy(alpha = live * (1f - u) * min(1f, u * 6f)), o.w * 0.016f * (1.3f - u * 0.6f) * f.k, p)
+                drawCircle((if (o.hue > 0) FLAMES[o.hue - 1] else Color(0xFFFFB14A)).copy(alpha = live * (1f - u) * min(1f, u * 6f)), o.w * 0.016f * (1.3f - u * 0.6f) * f.k, p)
             }
         }
         val gone = t - o.changed
@@ -257,37 +380,158 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         }
     }
 
-    /** Гость в арке: проступает из тумана, фонарь покачивается. */
+    /** Гость в арке: проступает из тумана, фонарь светит. На поклон отвечает поклоном и машет рукой. */
     private fun DrawScope.visitor(f: Fit, t: Float) {
         val a = smooth(seen)
-        // кланяется и тает
         val b = if (bowed) t - bowAt else -1f
-        val nod = if (b > 0f) smooth(b / 0.6f) * (1f - 0.6f * smooth((b - 1.2f) / 0.6f)) else 0f
-        val high = 128f * (0.90f + 0.10f * a) * (1f - 0.20f * nod) // будто сделал шаг вперёд
-        val w = high * guest.width / guest.height
-        val x = 528f - w * 0.62f - 8f * nod; val y = 634f - high + 0.8f * sin(t * 1.1f)
-        val hand = f.toScreen(x + w * 0.24f, y + high * 0.40f)
-        val body = f.toScreen(x + w * 0.62f, y + high * 0.30f)
-        place(guest, f, x, y, w, high, alpha = a)
-        drawLine(Color(0xFF0B1018).copy(alpha = a), body, hand, 3.4f * f.k)
-        val swing = 9f * sin(t * 1.5f) + 22f * nod
-        val lw = 17f * f.k; val lh = lw * lantern.height / lantern.width
-        rotate(swing, hand) {
-            val c = Offset(hand.x, hand.y + lh * 0.6f)
-            val glow = (58f + 8f * flicker(t, 4f)) * f.k
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFC163).copy(alpha = 0.50f * a), Color(0xFFFF9327).copy(alpha = 0.16f * a), Color.Transparent), c, glow), glow, c)
-            place(lantern, f, (hand.x - lw / 2 - f.left) / f.k, (hand.y - f.top) / f.k, lw / f.k, lh / f.k, alpha = a)
-        }
+        // стоит, наклоняется, кланяется, выпрямляется, машет
+        val pose = when { b < 0.15f -> 0; b < 0.42f -> 1; b < 1.75f -> 2; b < 2.05f -> 1; b < 2.5f -> 0; b < 4.6f -> 3; else -> 0 }
+        val k = 150f * (0.90f + 0.10f * a) / guests[0].height
+        val img = guests[pose]; val w = img.width * k; val high = img.height * k
+        val sway = if (pose == 3) 2.6f * sin((b - 2.5f) * 7.5f) else 0.5f * sin(t * 1.1f)
+        sprite(img, f, 520f, 640f, w, turn = sway, alpha = a, high = 1f + 0.008f * sin(t * 1.7f))
+        val l = LIGHTS[pose]
+        val c = f.toScreen(520f - w / 2 + w * l.x, 640f - high + high * l.y)
+        val glow = (64f + 9f * flicker(t, 4f)) * f.k
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFC163).copy(alpha = 0.50f * a), Color(0xFFFF9327).copy(alpha = 0.16f * a), Color.Transparent), c, glow), glow, c)
         // свет фонаря на ступенях
-        val s = f.toScreen(500f, 640f); val r = 70f * f.k
-        drawOval(Brush.radialGradient(listOf(Color(0xFFFFB04D).copy(alpha = 0.20f * a), Color.Transparent), s, r), Offset(s.x - r, s.y - r * 0.28f), androidx.compose.ui.geometry.Size(2 * r, 0.7f * r))
+        val s = f.toScreen(500f, 642f); val r = 74f * f.k
+        drawOval(Brush.radialGradient(listOf(Color(0xFFFFB04D).copy(alpha = 0.20f * a), Color.Transparent), s, r), Offset(s.x - r, s.y - r * 0.28f), Size(2 * r, 0.7f * r))
+    }
+
+    /** Ступенька, на которую нажали, вспыхивает, и от неё поднимаются искры. */
+    private fun DrawScope.steps(f: Fit, t: Float) = BANDS.forEachIndexed { i, b ->
+        val s = t - sung[i]
+        if (s !in 0f..1.6f) return@forEachIndexed
+        val a = smooth(s / 0.06f) * (1f - smooth((s - 0.15f) / 1.4f))
+        val c = Color.hsv(28f + 300f * i / BANDS.size, 0.62f, 1f)
+        val mid = f.toScreen((b[2] + b[3]) / 2, (b[0] + b[1]) / 2)
+        val w = (b[3] - b[2]) * 0.62f * f.k; val h = (b[1] - b[0]) * 0.75f * f.k
+        scale(1f, h / w, mid) { drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f * a), c.copy(alpha = 0.22f * a), Color.Transparent), mid, w), w, mid, blendMode = androidx.compose.ui.graphics.BlendMode.Plus) }
+        repeat(9) { n ->
+            val u = (s / 1.6f).coerceIn(0f, 1f); val x = b[2] + (b[3] - b[2]) * (0.1f + 0.8f * ((n * 0.618f + i * 0.31f) % 1f))
+            drawCircle(c.copy(alpha = 0.9f * (1f - u)), 3.4f * (1.2f - u) * f.k, f.toScreen(x + 9f * sin(u * 6f + n), b[0] + 12f - (50f + 13f * (n % 4)) * u))
+        }
+    }
+
+    private fun DrawScope.flight(f: Fit, t: Float) {
+        val s = t - batsAt
+        if (s !in 0f..BATS) return
+        for (b in flock) {
+            val u = (s - b.go) / b.dur
+            if (u !in 0f..1f) continue
+            val v = u * u * (1.6f - 0.6f * u); val w = 1f - v
+            val x = w * w * 509f + 2 * w * v * b.bend.x + v * v * b.to.x + 14f * sin(t * 5f + b.phase); val y = w * w * 450f + 2 * w * v * b.bend.y + v * v * b.to.y + 16f * sin(t * 6.3f + b.phase * 2)
+            bat(bats, f.toScreen(x, y), b.size * (0.10f + 1.0f * v) * f.k, t * b.flap + b.phase, 9f * sin(t * 4f + b.phase), smooth(u / 0.06f))
+        }
+    }
+
+    private fun DrawScope.dangle(f: Fit, t: Float) {
+        if (!spiderOut(t)) return
+        val y = spiderY(t); val sway = 9f * sin(t * 0.9f) * (y / 420f).coerceIn(0f, 1f)
+        val top = f.toScreen(WEB_X, 0f); val c = f.toScreen(WEB_X + sway, y)
+        if (c.y < -60f * f.k) return
+        drawLine(Color(0xFFDCE6F5).copy(alpha = 0.38f), Offset(top.x, min(0f, top.y)), c, 1.5f * f.k)
+        // перебирает лапами, когда удирает
+        val hurry = if (spiderFled > 0f) 5f * sin(t * 40f) else 2f * sin(t * 2.2f)
+        val w = 92f * f.k; val h = w * spider.height / spider.width
+        rotate(hurry, c) { drawImage(spider, dstOffset = IntOffset((c.x - w / 2).toInt(), (c.y - 3f * f.k).toInt()), dstSize = IntSize(w.toInt(), h.toInt()), colorFilter = NIGHT) }
+    }
+
+    /** Поднимается из-за валуна, машет, подпирает щёки. Нажмёшь — голова отлетает, он её ловит и надевает обратно. */
+    private fun DrawScope.skeleton(f: Fit, t: Float) {
+        val s = t - bonesAt; val end = bonesEnd()
+        if (s !in 0f..end) return
+        val up = smooth(s / 0.8f) * (1f - smooth((s - end + 0.8f) / 0.8f))
+        val hill = Path().apply {
+            BOULDER.forEachIndexed { i, q -> val p = f.toScreen(q.x, q.y); if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
+            val r = f.toScreen(420f, 700f); val l = f.toScreen(0f, 700f)
+            lineTo(r.x, r.y); lineTo(l.x, l.y); close()
+        }
+        val h = if (headAt > 0f) t - headAt else -1f
+        val x = 232f; val ground = 1152f + 250f * (1f - up)
+        val k = 1.12f
+        clipPath(hill) {
+            if (h in 0f..HEAD) {
+                val art = headless
+                val left = x - art.w * k / 2; val top = ground - art.h * k
+                place(art.body, f, left, top, art.w * k, art.h * k, tint = DUSK)
+                // голова: взлетела, упала в руки, он её подержал и надел
+                val neck = Offset(art.skull.x, art.skull.y + 66f)
+                val fly = h / 1.5f; val put = smooth((h - 4.6f) / 0.9f)
+                val lift = if (fly < 1f) 210f * 4f * fly * (1f - fly) else 0f
+                val held = smooth((h - 1.3f) / 0.4f) * (1f - put)
+                val cx = left + (art.skull.x + (neck.x - art.skull.x) * maxOf(held, put)) * k + 7f * held * sin(h * 6f); val cy = top + (art.skull.y + 44f * maxOf(held, put)) * k - lift
+                val c = f.toScreen(cx, cy)
+                val hw = art.head.width * k * f.k; val hh = art.head.height * k * f.k
+                rotate(if (fly < 1f) 720f * fly * (1.2f - 0.2f * fly) else 14f * held * sin(h * 5f), c) { drawImage(art.head, dstOffset = IntOffset((c.x - hw / 2).toInt(), (c.y - hh / 2).toInt()), dstSize = IntSize(hw.toInt(), hh.toInt()), colorFilter = DUSK) }
+            } else {
+                val v = if (h > HEAD) h - HEAD + 1.2f else s
+                val pose = if (h > HEAD) 2 else when { v < 1.5f -> 0; v < 5f -> 1; else -> 2 }
+                val img = bones[pose]
+                sprite(img, f, x, ground, img.width * k, turn = if (pose == 1) 2.4f * sin(v * 7f) else 1.2f * sin(t * 1.6f), tint = DUSK, high = 1f + 0.01f * sin(t * 2.2f))
+            }
+        }
+    }
+
+    /** Скелет с отлетевшей головой: голова и тело отдельно. */
+    private class SkullArt(b: Bitmap) {
+        val w = b.width.toFloat(); val h = b.height.toFloat()
+        /** Середина черепа на картинке. */
+        val skull: Offset
+        val head: ImageBitmap
+        val body: ImageBitmap
+        init {
+            val n = b.width; val px = IntArray(n * b.height); b.getPixels(px, 0, n, 0, 0, n, b.height)
+            // череп висит отдельно от рук и рёбер: обходим его от верхней точки
+            val mine = BooleanArray(px.size); val queue = ArrayDeque<Int>()
+            fun solid(i: Int) = px[i] ushr 24 > 150
+            for (y in 0 until b.height) { val i = (0 until n).firstOrNull { solid(y * n + it) } ?: continue; queue += y * n + i; mine[y * n + i] = true; break }
+            while (queue.isNotEmpty()) { val i = queue.removeFirst(); for (j in intArrayOf(i - 1, i + 1, i - n, i + n)) if (j in px.indices && !mine[j] && solid(j) && j / n < b.height * 0.36f) { mine[j] = true; queue += j } }
+            repeat(2) { val was = mine.copyOf(); for (i in px.indices) if (was[i]) for (j in intArrayOf(i - 1, i + 1, i - n, i + n)) if (j in px.indices) mine[j] = true }
+            var l = n; var r = 0; var t = b.height; var d = 0
+            for (i in px.indices) if (mine[i]) { l = min(l, i % n); r = max(r, i % n); t = min(t, i / n); d = max(d, i / n) }
+            val top = IntArray(px.size) { if (mine[it]) px[it] else 0 }
+            head = Bitmap.createBitmap(top, l + t * n, n, r - l + 1, d - t + 1, Bitmap.Config.ARGB_8888).asImageBitmap()
+            // дымок между шеей и головой уходит вместе с головой
+            body = Bitmap.createBitmap(IntArray(px.size) { if (mine[it] || it / n < d + 34 && it % n in l - 4..r + 4 && px[it] ushr 24 < 235) 0 else px[it] }, n, b.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+            skull = Offset((l + r) / 2f, (t + d) / 2f)
+        }
     }
 
     private companion object {
         const val PORTAL = 14f
+        const val BATS = 5f
+        const val SPIDER = 14f
+        const val WEB_X = 620f
+        const val BONES = 9f
+        /** Сколько длится весь фокус с головой. */
+        const val HEAD = 6f
+        /** Цвета огня и то, как перекрасить нарисованное пламя. */
+        val FLAMES = listOf(Color(0xFF47F06A), Color(0xFF46A8FF), Color(0xFFB45CFF))
+        val DYES = FLAMES.map { c ->
+            // яркость пламени остаётся, цвет меняется, середина светлая
+            fun row(k: Float) = floatArrayOf(0.30f * k, 0.85f * k + 0.10f, 0.25f, 0f, 26f * k)
+            ColorMatrixColorFilter(row(c.red) + row(c.green) + row(c.blue) + floatArrayOf(0f, 0f, 0f, 1f, 0f))
+        }
+        /** Ступени снизу вверх: верх, низ, левый и правый край. */
+        val BANDS = listOf(
+            floatArrayOf(1600f, 1672f, 270f, 650f), floatArrayOf(1485f, 1600f, 290f, 790f), floatArrayOf(1385f, 1485f, 300f, 755f), floatArrayOf(1305f, 1385f, 350f, 770f), floatArrayOf(1235f, 1305f, 375f, 715f),
+            floatArrayOf(1172f, 1235f, 335f, 660f), floatArrayOf(1118f, 1172f, 285f, 600f), floatArrayOf(1066f, 1118f, 250f, 550f), floatArrayOf(1022f, 1066f, 232f, 520f), floatArrayOf(982f, 1022f, 255f, 515f),
+            floatArrayOf(946f, 982f, 290f, 525f), floatArrayOf(915f, 946f, 340f, 545f), floatArrayOf(885f, 915f, 385f, 570f), floatArrayOf(850f, 885f, 440f, 630f), floatArrayOf(800f, 850f, 500f, 690f),
+            floatArrayOf(750f, 800f, 560f, 740f), floatArrayOf(690f, 750f, 570f, 720f), floatArrayOf(635f, 690f, 480f, 690f),
+        )
+        /** До, ре, ми… две октавы, потом сначала верхние ноты. В полутонах от «до» второй октавы. */
+        val SCALE = intArrayOf(-12, -10, -8, -7, -5, -3, -1, 0, 2, 4, 5, 7, 9, 11, 12, 12, 12, 12)
+        /** Начало мелодии «В лесу родилась ёлочка»: ступень и когда нажать. */
+        val TUNE = listOf(4 to 0f, 9 to 0.45f, 9 to 0.9f, 8 to 1.35f, 9 to 1.8f, 7 to 2.25f, 4 to 2.7f, 4 to 3.15f, 4 to 3.9f, 9 to 4.35f, 9 to 4.8f, 10 to 5.25f, 8 to 5.7f, 11 to 6.15f)
+        /** Верх левого валуна: скелет выглядывает из-за него. */
+        val BOULDER = listOf(Offset(0f, 1135f), Offset(15f, 1125f), Offset(60f, 1100f), Offset(140f, 1105f), Offset(230f, 1130f), Offset(300f, 1160f), Offset(350f, 1200f), Offset(420f, 1290f))
         const val ROLL = 6.2f
         const val LOOK = 5.5f
         val EYE = Offset(203f, 676f)
+        /** Где фонарь у гостя в каждой позе, в долях картинки. */
+        val LIGHTS = listOf(Offset(0.234f, 0.41f), Offset(0.458f, 0.41f), Offset(0.41f, 0.64f), Offset(0.224f, 0.47f))
         /** Снизу вверх, будто поднимаешься: правый нижний, левый нижний, правый верхний, левый верхний. */
         val ORDER = intArrayOf(3, 2, 1, 0)
         val STEPS = listOf(Offset(540f, 640f), Offset(600f, 690f), Offset(640f, 750f), Offset(565f, 830f), Offset(480f, 900f), Offset(420f, 985f), Offset(400f, 1070f), Offset(440f, 1180f), Offset(480f, 1300f), Offset(500f, 1430f), Offset(480f, 1580f), Offset(460f, 1840f))

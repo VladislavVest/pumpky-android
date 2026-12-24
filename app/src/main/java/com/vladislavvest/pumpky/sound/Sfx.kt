@@ -13,7 +13,7 @@ import com.vladislavvest.pumpky.data.Signal
 
 /** Короткие звуки леса, сигналы и вибрация. */
 class Sfx(private val app: PumpkyApp) {
-    private val pool = SoundPool.Builder().setMaxStreams(8).setAudioAttributes(
+    private val pool = SoundPool.Builder().setMaxStreams(16).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     ).build()
     private val pops = intArrayOf(R.raw.pop1, R.raw.pop2, R.raw.pop3, R.raw.pop4, R.raw.pop5, R.raw.pop6, R.raw.pop7).map { pool.load(app, it, 1) }
@@ -28,31 +28,46 @@ class Sfx(private val app: PumpkyApp) {
     private val snowId = pool.load(app, R.raw.snow, 1)
     private val grow = pool.load(app, R.raw.grow, 1)
     private val hissId = pool.load(app, R.raw.hiss, 1)
-    private val howlId = pool.load(app, R.raw.howl, 1)
-    private val croakId = pool.load(app, R.raw.croak, 1)
+    private val howls = Deck(R.raw.howl1, R.raw.howl2, R.raw.howl3, R.raw.howl4)
+    private val croaks = Deck(R.raw.croak1, R.raw.croak2, R.raw.croak3, R.raw.croak4, R.raw.croak5)
+    private val laughs = Deck(R.raw.laugh1, R.raw.laugh2, R.raw.laugh3, R.raw.laugh4)
+    private val snortId = pool.load(app, R.raw.snort, 1)
+    private val bonesId = pool.load(app, R.raw.bones, 1)
+    private val squeakId = pool.load(app, R.raw.squeak, 1)
+    private val noteId = pool.load(app, R.raw.note, 1)
     private val bellId = pool.load(app, R.raw.bell, 1)
     private val splashId = pool.load(app, R.raw.splash, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
     private val thunders = intArrayOf(R.raw.thunder1, R.raw.thunder2, R.raw.thunder3, R.raw.thunder4, R.raw.thunder5, R.raw.thunder6).map { pool.load(app, it, 1) }
     private var lastThunder = -1
-    private val rainId = pool.load(app, R.raw.rain, 1)
-    private var rainReady = false
-    private var rainStream = 0
+    /** Два куска одного дождя разной длины, слева и справа: повтор не заметен. */
+    private val rainIds = intArrayOf(R.raw.rain_a, R.raw.rain_b).map { pool.load(app, it, 1) }
+    private val rainReady = booleanArrayOf(false, false)
+    private val rainStreams = intArrayOf(0, 0)
     private var lastPop = -1
     private var signalPlayer: MediaPlayer? = null
     private var introPlayer: MediaPlayer? = null
 
-    init { pool.setOnLoadCompleteListener { _, id, _ -> if (id == rainId) { rainReady = true; syncRain() } } }
+    init { pool.setOnLoadCompleteListener { _, id, _ -> val i = rainIds.indexOf(id); if (i >= 0) { rainReady[i] = true; syncRain() } } }
 
-    /** Шум дождя: сильнее дождь, громче шум. Звучит, только пока приложение на экране. */
+    /** Несколько записей одного звука: подряд одна и та же не звучит. */
+    private inner class Deck(vararg res: Int) {
+        private val ids = res.map { pool.load(app, it, 1) }
+        private var last = -1
+        fun next(): Int { last = ids.indices.filter { it != last }.random(); return ids[last] }
+    }
+
+    /** Шум дождя. Громкость своя и от силы дождя не зависит. Звучит, только пока приложение на экране. */
     fun syncRain() {
         val p = app.prefs
-        val v = if (!rainReady || !app.foreground || p.muted || !p.sfx || p.rain == 0) 0f
-        else ((0.10f + 0.45f * p.rain / 100f) * p.weatherVolume / 100f * p.volume / 100f).coerceIn(0f, 1f)
-        if (v < 0.002f) { if (rainStream != 0) pool.stop(rainStream); rainStream = 0 }
-        else if (rainStream == 0) rainStream = pool.play(rainId, v, v, 5, -1, 1f)
-        else pool.setVolume(rainStream, v, v)
+        val v = if (!app.foreground || p.muted || !p.sfx || p.rain == 0) 0f else (0.9f * p.rainVolume / 100f * p.volume / 100f).coerceIn(0f, 1f)
+        rainIds.forEachIndexed { i, id ->
+            val l = if (i == 0) v else v * 0.45f; val r = if (i == 0) v * 0.45f else v
+            if (v < 0.002f || !rainReady[i]) { if (rainStreams[i] != 0) pool.stop(rainStreams[i]); rainStreams[i] = 0 }
+            else if (rainStreams[i] == 0) rainStreams[i] = pool.play(id, l, r, 5, -1, 1f)
+            else pool.setVolume(rainStreams[i], l, r)
+        }
     }
 
     private fun play(id: Int, base: Float, rate: Float = 1f) {
@@ -87,13 +102,21 @@ class Sfx(private val app: PumpkyApp) {
     fun swarm() { play(wingsId, 0.9f, 0.8f); play(wingsId, 0.8f, 1.2f); vibrate(longArrayOf(0, 60, 60, 60, 60, 120)) }
 
     /** Мельница: порыв ветра, шаги по снегу, кто-то дышит рядом. */
-    fun gust() = play(winds.random(), 0.45f, 0.9f)
+    fun gust(power: Float = 0.6f) = play(winds.random(), 0.2f + 0.42f * power, 0.72f + 0.4f * power + (Math.random() * 0.12).toFloat())
     fun snow(k: Float) = play(snowId, 0.6f * k, 0.88f + (Math.random() * 0.2).toFloat())
     fun breath() { play(winds.random(), 0.6f, 0.5f); vibrate(longArrayOf(0, 40, 130, 60)) }
 
     /** Пасхалки: волк, лягушка, полночь, болото, кто-то в траве, снежок в стекло. */
-    fun howl() = play(howlId, 0.75f, 0.95f + (Math.random() * 0.1).toFloat())
-    fun croak() = play(croakId, 0.6f, 0.9f + (Math.random() * 0.25).toFloat())
+    fun howl(k: Float = 1f) = play(howls.next(), 0.7f * k, 0.93f + (Math.random() * 0.14).toFloat())
+    fun croak() = play(croaks.next(), 0.55f, 0.92f + (Math.random() * 0.18).toFloat())
+    fun laugh(k: Float = 1f) = play(laughs.next(), 0.7f * k, 0.93f + (Math.random() * 0.14).toFloat())
+    /** Рассыпалась пеплом. */
+    fun ash() { play(fireId, 0.5f, 0.8f); play(winds.random(), 0.3f, 1.2f) }
+    fun snort() = play(snortId, 0.75f, 0.92f + (Math.random() * 0.2).toFloat())
+    fun bones() = play(bonesId, 0.6f, 0.9f + (Math.random() * 0.2).toFloat())
+    fun squeak() = play(squeakId, 0.4f, 0.9f + (Math.random() * 0.2).toFloat())
+    /** Каменная ступенька. [semitones] — сколько полутонов от «до» второй октавы, от -12 до 12. */
+    fun note(semitones: Int) = play(noteId, 0.55f, Math.pow(2.0, semitones / 12.0).toFloat())
     fun bell() = play(bellId, 0.65f)
     fun splash() = play(splashId, 0.55f, 0.85f + (Math.random() * 0.3).toFloat())
     fun rustle() = play(snowId, 0.4f, 1.5f + (Math.random() * 0.3).toFloat())
@@ -124,7 +147,7 @@ class Sfx(private val app: PumpkyApp) {
         if (i == lastThunder) i = (i + 1) % thunders.size
         lastThunder = i
         // первые три записи тихие, далёкие
-        play(thunders[i], ((if (i < 3) 0.7f else 0.4f) + 0.3f * power) * app.prefs.weatherVolume / 100f, 0.82f + Math.random().toFloat() * 0.3f)
+        play(thunders[i], ((if (i < 3) 0.7f else 0.4f) + 0.3f * power) * app.prefs.thunderVolume / 100f, 0.82f + Math.random().toFloat() * 0.3f)
     }
 
     fun ghost() {

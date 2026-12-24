@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -57,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -83,6 +86,7 @@ import com.vladislavvest.pumpky.goalSpan
 import com.vladislavvest.pumpky.hours
 import com.vladislavvest.pumpky.tr
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.PI
@@ -192,11 +196,11 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         if (s.allPopped && !s.summaryShown) { delay(2200); game.summaryShown(); summary = true }
     }
 
-    ForestScene(dim = if (zen) 0f else 0.18f, onTap = { if (zen && test == null) zen = false }) {
+    ForestScene(dim = if (zen) 0f else 0.18f) {
         AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 GladeTabs { gladesOpen = true }
-                TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Нажми на экран, чтобы вернуться", "Just the forest. Tap the screen to return") })
+                TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Вернуть карточки можно кнопкой в углу", "Just the forest. Bring the cards back with the corner button") })
                 BreakBar()
                 Grid(
                     Modifier.weight(1f), hiding, places, trash, grown, { grown = null }, boo, { boo = null },
@@ -221,6 +225,14 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         if (bats) Bats { bats = false }
         robbed?.let { id ->
             HatThief(id, { places[id]?.takeIf { it.isAttached && !zen }?.let { androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) } }) { robbed = null }
+        }
+        // возвращает карточки только кнопка: по лесу можно тыкать сколько угодно
+        AnimatedVisibility(zen && test == null, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 12.dp, bottom = 12.dp), enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x8C0F1626)).border(1.dp, Color(0x66FFB142), androidx.compose.foundation.shape.CircleShape)
+                    .clickable { app.sfx.click(); zen = false }.semantics { contentDescription = tr("Вернуть карточки", "Bring the cards back") }.alpha(0.88f),
+                contentAlignment = Alignment.Center,
+            ) { Ico("↩", 34.dp) }
         }
         if (test != null) TestBar(test, Modifier.align(Alignment.TopCenter).statusBarsPadding(), openPranks)
 
@@ -265,6 +277,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         Pranks.Card.BATTERY -> BatteryDialog { Pranks.card = null }
         null -> Unit
     }
+    Pranks.shot?.let { PostcardView(it) { Pranks.shot = null } }
     SignalDialogs()
 }
 
@@ -334,24 +347,49 @@ fun GladeTabs(onMore: () -> Unit) {
     val game = app.game
     val w = game.world
     if (w.glades.size < 2) return
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val shape = RoundedCornerShape(12.dp)
-        w.glades.forEach { g ->
-            val on = g.id == w.current
-            Row(
-                Modifier.clip(shape).background(if (on) Color(0xCC5A3A1E) else Color(0xB3111727)).border(1.dp, if (on) Pal.Amber else Color(0x1FFFFFFF), shape)
-                    .clickable { if (!on) { app.sfx.open(); game.open(g.id) } }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (g.anyRunning) Text("● ", style = MaterialTheme.typography.labelSmall, color = Pal.Orange)
-                Text(game.gladeName(g), style = MaterialTheme.typography.labelMedium, color = if (on) Pal.Gold else Pal.Soft, maxLines = 1)
-            }
-        }
-        Text("✎", fontSize = 17.sp, color = Pal.Amber, modifier = Modifier.clip(shape).clickable { app.sfx.click(); onMore() }.semantics { contentDescription = tr("Настроить поляны", "Edit gardens") }.padding(horizontal = 12.dp, vertical = 8.dp))
+    val scroll = rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val spots = remember { HashMap<Int, Pair<Int, Int>>() }
+    val shape = RoundedCornerShape(12.dp)
+    val arrow = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }
+    // открытая поляна всегда на виду
+    LaunchedEffect(w.current, scroll.maxValue) {
+        val (x, wide) = spots[w.current] ?: return@LaunchedEffect
+        val seen = scroll.viewportSize
+        // запас, чтобы название не пряталось под стрелкой
+        if (x - arrow < scroll.value) scroll.animateScrollTo((x - arrow).coerceAtLeast(0)) else if (x + wide + arrow > scroll.value + seen) scroll.animateScrollTo((x + wide + arrow - seen).coerceAtMost(scroll.maxValue))
     }
+    fun move(dir: Int) { app.sfx.click(); scope.launch { scroll.animateScrollTo((scroll.value + dir * scroll.viewportSize * 2 / 3).coerceIn(0, scroll.maxValue)) } }
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                w.glades.forEach { g ->
+                    val on = g.id == w.current
+                    Row(
+                        Modifier.onGloballyPositioned { spots[g.id] = it.positionInParent().x.toInt() to it.size.width }.clip(shape).background(if (on) Color(0xCC5A3A1E) else Color(0xB3111727)).border(1.dp, if (on) Pal.Amber else Color(0x1FFFFFFF), shape)
+                            .clickable { if (!on) { app.sfx.open(); game.open(g.id) } }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (g.anyRunning) Text("● ", style = MaterialTheme.typography.labelSmall, color = Pal.Orange)
+                        Text(game.gladeName(g), Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.labelMedium, color = if (on) Pal.Gold else Pal.Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            // стрелка появляется, когда с этой стороны есть ещё поляны
+            if (scroll.canScrollBackward) MoreTabs("‹", tr("Поляны левее", "Gardens to the left"), Modifier.align(Alignment.CenterStart)) { move(-1) }
+            if (scroll.canScrollForward) MoreTabs("›", tr("Поляны правее", "Gardens to the right"), Modifier.align(Alignment.CenterEnd)) { move(1) }
+        }
+        Text("✎", fontSize = 17.sp, color = Pal.Amber, modifier = Modifier.padding(start = 4.dp).clip(shape).clickable { app.sfx.click(); onMore() }.semantics { contentDescription = tr("Настроить поляны", "Edit gardens") }.padding(horizontal = 12.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun MoreTabs(sign: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier.clip(shape).background(Color(0xF25A3A1E)).border(1.dp, Pal.Amber, shape).clickable(onClick = onClick).semantics { contentDescription = label }.size(34.dp, 38.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(sign, fontSize = 22.sp, fontWeight = FontWeight(800), color = Pal.Gold) }
 }
 
 @Composable

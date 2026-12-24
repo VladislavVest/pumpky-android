@@ -58,8 +58,8 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private var sunsetAt = -100f
     private var mimicked = 0
     private var mimicAt = -100f
-    private var windAt = -100f
-    private var windSide = 1f
+    private var gust = Gust(-100f)
+    private val gustSoon = Chance(30f, 80f)
     private var peekAt = -100f
     private var peeked = -1f
     private val grass by lazy { Sheet(Bitmap.createBitmap(base, 0, 1040, base.width, base.height - 1040), 0f, 1040f, 26, 12) }
@@ -67,7 +67,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     override val tricks = listOf(
         Trick(tr("Солнце садится, в траве глаза", "The sun sets, eyes in the grass")) { t, s -> sunset(t, s) },
         Trick(tr("Ворон-передразнивало каркает 3 раза", "The mimic raven caws 3 times")) { t, s -> repeat(3) { mimic(t, s) } },
-        Trick(tr("Волна ветра по траве", "A wave of wind in the grass")) { t, s -> wind(1f, t, s) },
+        Trick(tr("Волна ветра по траве", "A wave of wind in the grass")) { t, s -> wind(if (Random.nextBoolean()) 1f else -1f, t, s) },
         Trick(tr("Фигура оборачивается сама", "The figure turns on its own")) { t, s -> peek(t, s) },
         Trick(tr("Фигура просыпается, стая закрывает экран", "The figure wakes, ravens cover the screen")) { t, s -> wake(t, s) },
     )
@@ -80,7 +80,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     /** Сколько раз нажал, столько раз он и каркнет. */
     private fun mimic(t: Float, stage: Stage) {
-        if (t < mimicAt) return
+        if (t < mimicAt || away(t)) return
         mimicked++
         stage.sfx.knock()
         val n = mimicked
@@ -94,10 +94,10 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     }
     private var mimicCount = 0
 
-    private fun wind(side: Float, t: Float, stage: Stage) {
-        if (t - windAt in 0f..WIND * 0.6f) return
-        windAt = t; windSide = side
-        stage.sfx.gust(); stage.after(500) { stage.sfx.rustle() }
+    private fun wind(side: Float, t: Float, stage: Stage?) {
+        if (t - gust.at in 0f..WIND / gust.speed * 0.8f) return
+        gust = Gust(t, side)
+        stage?.run { sfx.gust(gust.power); after((500 / gust.speed).toLong()) { sfx.rustle() } }
     }
 
     private fun peek(t: Float, stage: Stage) {
@@ -107,6 +107,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     }
 
     private fun wake(t: Float, stage: Stage) {
+        if (t - wakeAt in 0f..WAKE) return
         wakeAt = t
         stage.sfx.whisper()
         stage.after((SWARM * 1000).toLong()) { if (!away(t + SWARM)) scare(t + SWARM, stage); stage.sfx.swarm() }
@@ -155,19 +156,21 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     override fun DrawScope.draw(f: Fit, t: Float, dt: Float) {
         place(image, f, 0f, 0f)
-        val gale = t - windAt
+        if (gustSoon.due(dt)) wind(if (Random.nextBoolean()) 1f else -1f, t, null)
+        val g = gust; val gale = (t - g.at) * g.speed
         if (gale in 0f..WIND) mesh(grass, f) { i ->
             // волна бежит по траве, колосья клонятся и выпрямляются
-            val x = if (windSide > 0) px[i] else base.width - px[i]
+            val x = if (g.side > 0) px[i] else base.width - px[i]
             val front = gale * 620f - 160f
-            val d = x - front + (py[i] - 1040f) * 0.25f
-            val push = kotlin.math.exp(-(d / 150f) * (d / 150f)) + 0.35f * kotlin.math.exp(-((d + 330f) / 170f) * ((d + 330f) / 170f))
+            val d = x - front + (py[i] - 1040f) * (0.10f + 0.05f * g.shake)
+            val width = 110f + 90f * g.power
+            val push = kotlin.math.exp(-(d / width) * (d / width)) + 0.12f * g.shake * 0.6f * kotlin.math.exp(-((d + 330f) / 170f) * ((d + 330f) / 170f))
             // камни не гнутся
             var stone = 1f
             for (r in ROCKS) { val u = (px[i] - r[0]) / r[2]; val v = (py[i] - r[1]) / r[3]; stone = minOf(stone, smooth((u * u + v * v - 0.9f) / 0.8f)) }
             val hold = stone * smooth((py[i] - 1040f) / 110f) * smooth((base.height - py[i]) / 60f) * smooth(px[i] / 40f) * smooth((base.width - px[i]) / 40f)
-            dx = windSide * hold * push * (44f + 9f * sin(t * 13f + px[i] * 0.05f))
-            dy = hold * push * 13f
+            dx = g.side * hold * push * g.power * (46f + 10f * sin(t * 13f * g.speed + px[i] * 0.05f + g.shake))
+            dy = hold * push * g.power * 14f
         }
         // минуту никто ничего не трогал: он оборачивается сам
         if (touchedAt > 0f && t - touchedAt > 60f && peeked != touchedAt) { peeked = touchedAt; peekAt = t }

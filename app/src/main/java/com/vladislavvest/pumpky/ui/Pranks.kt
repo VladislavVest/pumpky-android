@@ -51,6 +51,7 @@ object Pranks {
     var shaken by mutableIntStateOf(0)
     var midnight by mutableIntStateOf(0)
     var steal by mutableIntStateOf(0)
+    var ghost by mutableIntStateOf(0)
     /** Тыква, оставшаяся без шапки. */
     var hatless by mutableStateOf<Int?>(null)
     /** Проверяем шапку: показать тыквы новогодними, что бы ни было выбрано. */
@@ -82,8 +83,9 @@ object Pranks {
             Test(null, tr("Полночь: 12 ударов", "Midnight: 12 strikes"), true) { _, _, _ -> midnight++ },
             Test(null, tr("Дело «Бу»", "A task named «Boo»"), false) { _, _, s -> game.state.pumpkins.firstOrNull { !it.popped }?.let { game.react(it.id, Word.BOO) } ?: s.say(needPumpkin()) },
             Test(null, tr("Дело «Кот»", "A task named «Cat»"), true) { _, _, _ -> game.react(0, Word.CAT) },
-            Test(null, tr("Дело «Crowbox»", "A task named «Crowbox»"), true) { _, _, _ -> game.react(0, Word.CROWBOX) },
-            Test(null, tr("Кошка гонится за светлячком", "The cat chases a firefly"), true) { _, _, _ -> CatWish.hunt = true; game.react(0, Word.CAT) },
+            Test(null, tr("Ворон со скриншотом (поймай его)", "The raven with a screenshot (catch it)"), true) { _, _, _ -> game.react(0, Word.CROWBOX) },
+            Test(null, tr("Кошка охотится на светлячка", "The cat hunts a firefly"), true) { _, _, _ -> CatHunt.call() },
+            Test(null, tr("Призрак", "A ghost"), true) { _, _, _ -> ghost++ },
             Test(null, tr("Ворон крадёт шапку у тыквы", "The raven steals a pumpkin's hat"), false) { _, _, s -> if (game.state.pumpkins.any { !it.popped }) { santa = true; steal++ } else s.say(needPumpkin()) },
             Test(null, tr("Карточка «Нравится Pumpky?»", "The «Enjoying Pumpky?» card"), false) { _, _, _ -> card = Card.SUPPORT },
             Test(null, tr("Подсказка для Xiaomi", "The Xiaomi hint"), false) { _, _, _ -> card = Card.BATTERY },
@@ -93,6 +95,8 @@ object Pranks {
     /** Окна, которые сами появляются редко. */
     enum class Card { SUPPORT, BATTERY }
     var card by mutableStateOf<Card?>(null)
+    /** Скриншот, который принёс ворон. */
+    var shot by mutableStateOf<Postcard?>(null)
 
     private fun needPumpkin() = tr("Сначала посади тыкву", "Plant a pumpkin first")
 }

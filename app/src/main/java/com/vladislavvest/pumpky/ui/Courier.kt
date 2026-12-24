@@ -62,6 +62,8 @@ class Courier(res: Resources) {
         if (caught || at == null) return
         caught = true; fall = 0f; fallFrom = at!!; at = null
         stage.sfx.caw(); stage.sfx.wings(); stage.achieve("crowbox_hello")
+        // скриншот падает прямо к тебе и раскрывается
+        stage.after(750) { Pranks.shot = Postcards.next() }
     }
 
     /** [own] — здесь его дом, прилетает без приглашения. */
@@ -85,7 +87,7 @@ class Courier(res: Resources) {
                 wait = if (caught) 70f + Random.nextFloat() * 50f else 14f + Random.nextFloat() * 10f
             } else {
                 // над серединой экрана ворон зависает подольше: так его легче поймать
-                val way = u + 0.075f * sin(u * 2 * PI.toFloat())
+                val way = u + 0.11f * sin(u * 2 * PI.toFloat())
                 val c = Offset(size.width * (-0.2f + 1.4f * (if (side > 0) way else 1f - way)), size.height * (high + 0.035f * sin(u * 9f)))
                 if (!caught) {
                     at = c
@@ -97,9 +99,11 @@ class Courier(res: Resources) {
             }
         }
         // поймали: скриншот падает, кружась
-        if (fall in 0f..2.2f) {
+        if (fall in 0f..0.9f) {
             fall += dt
-            card(Offset(fallFrom.x + side * 66f * k + 26f * k * sin(fall * 5f), fallFrom.y + (120f * fall + 260f * fall * fall) * unit), k, 200f * fall, 1f - smooth((fall - 1.6f) / 0.6f))
+            val go = smooth(fall / 0.8f)
+            val from = Offset(fallFrom.x + side * 66f * k, fallFrom.y)
+            card(Offset(from.x + (center.x - from.x) * go, from.y + (size.height * 0.40f - from.y) * go + 50f * unit * sin(go * PI.toFloat())), k * (1f + 2.6f * go), 360f * go, 1f - smooth((fall - 0.7f) / 0.2f))
         }
     }
 
@@ -118,7 +122,7 @@ class Courier(res: Resources) {
     }
 
     private companion object {
-        const val SECONDS = 9.5f
+        const val SECONDS = 11.5f
         const val FIRST_WAIT = 6f
     }
 }

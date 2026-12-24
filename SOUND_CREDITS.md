@@ -2,10 +2,15 @@
 
 - `thunder1.ogg`: «thunder.rumble.ogg» by xUMR, https://freesound.org/people/xUMR/sounds/486557/ , CC0 1.0.
 - `thunder2.ogg`, `thunder3.ogg`: «rain long thunder» by WuxiaScrub, https://opengameart.org/content/rain-long-thunder , CC0 1.0.
-- `rain.ogg`: создан для Pumpky.
+- `rain_a.ogg`, `rain_b.ogg`: «Rain», запись в заповеднике Devils Postpile. National Park Service, https://www.nps.gov/subjects/sound/sounds-rain.htm , общественное достояние. Смягчён, сделан бесшовным.
+- `howl1.ogg`: «Wolf», запись в заповеднике Denali. National Park Service, https://www.nps.gov/subjects/sound/sounds-wolf.htm , общественное достояние.
+- `howl2.ogg`…`howl4.ogg`: волки Йеллоустона, 11 января 2016. National Park Service, https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm , общественное достояние. Обрезаны, убран шум.
+- `croak1.ogg`…`croak5.ogg`: квакши Йеллоустона. National Park Service, https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm , общественное достояние. Нарезаны по одному кваку.
+- `laugh1.ogg`…`laugh4.ogg`: «Evil Cackle Laugh», «Ghostly Cackle Laugh» by AuraVoice, https://opengameart.org/content/evil-cackle-laugh-1 и другие записи автора, CC0 1.0.
+- `snort.ogg`: из «80 CC0 creature SFX» by rubberduck, https://opengameart.org/content/80-cc0-creature-sfx , CC0 1.0. Ускорен.
 - `caw.wav`: «Crow Caw» by Jofae, https://freesound.org/people/Jofae/sounds/361470/ , CC0 1.0. Обрезан, смягчён и сделан тише.
 - `alarm`, `pop1`…`pop7`, `grow`, `wind1`, `wind2`, `thunder4`…`thunder6`: звуки Vestimo Studio из Pumpky для компьютера.
-- `click`, `open`, `creak`, `stomp`, `fire`, `snow`, `wings`, `owl`, `purr`, `hiss`, `howl`, `croak`, `bell`, `splash`, `golden`, `chime`: созданы для Pumpky.
+- `click`, `open`, `creak`, `stomp`, `fire`, `snow`, `wings`, `owl`, `purr`, `hiss`, `bones`, `squeak`, `note`, `bell`, `splash`, `golden`, `chime`: созданы для Pumpky.
 - `intro.ogg` (заставка): фрагмент «Autumn, fall background», Pixabay, [Pixabay Content License](https://pixabay.com/service/license-summary/). Обрезан, сделан громче.
 
 ## Музыка

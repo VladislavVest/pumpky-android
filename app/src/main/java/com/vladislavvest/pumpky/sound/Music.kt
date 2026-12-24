@@ -65,10 +65,14 @@ class Music(private val app: PumpkyApp) {
     private var splash = false
     fun waitForSplash(on: Boolean) { splash = on; sync() }
 
-    fun onForeground() { interrupted = false }
+    /** Человек нажал «Выход»: молчим, пока он не вернётся. */
+    private var gone = false
+    fun leave() { gone = true; sync() }
+
+    fun onForeground() { interrupted = false; gone = false }
 
     fun sync(force: Boolean = false) {
-        val want = enabled && !interrupted && !splash &&
+        val want = enabled && !interrupted && !splash && !gone &&
             (app.foreground || (app.prefs.musicInBackground && app.game.world.anyRunning && active))
         if (want) play(force) else pause()
         MusicService.sync(app)

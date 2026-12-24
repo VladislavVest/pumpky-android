@@ -110,7 +110,7 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
             GladeTabs { gladesOpen = true }
             Spacer(Modifier.height(if (several) 186.dp else 230.dp))
             PumpkinPicture(remember { Pumpkin(1) }, SKINS.skin(app.prefs.skin), 0f, false, Modifier.size(104.dp))
-            Text(if (several) app.game.gladeName(app.game.state) else "Pumpky", style = MaterialTheme.typography.displaySmall.copy(fontSize = if (several) 26.sp else 32.sp), textAlign = TextAlign.Center)
+            Text(if (several) app.game.gladeName(app.game.state) else "Pumpky", style = MaterialTheme.typography.displaySmall.copy(fontSize = if (several) 26.sp else 32.sp), textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Spacer(Modifier.height(16.dp))
             Panel(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
                 Text(
@@ -178,6 +178,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     var part by rememberSaveable { mutableStateOf(startPart) }
     var askNew by remember { mutableStateOf(false) }
     var askReset by remember { mutableStateOf(false) }
+    var askExit by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var rights by remember { mutableStateOf(false) }
     var glades by remember { mutableStateOf(false) }
@@ -248,7 +249,6 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 ToggleRow(tr("Весь звук", "All sound"), !p.muted) { p.muted = !it; if (it) app.music.userTurnedOn(); sound() }
                 SliderRow(tr("Общая громкость", "Master volume"), p.volume, 0..100, onDone = ::sound) { p.volume = it; app.music.applyVolume() }
                 ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfx) { p.sfx = it }
-                if (p.sfx) SliderRow(tr("Дождь и гром", "Rain and thunder"), p.weatherVolume, 0..100) { p.weatherVolume = it }
                 ToggleRow(tr("Сигналы даже без звука", "Signals even when muted"), p.signalsIgnoreMute, tr("Сова, таймер и помидоро", "Owl, timer and pomodoro")) { p.signalsIgnoreMute = it }
             }
             Section(tr("Музыка", "Music")) {
@@ -279,7 +279,10 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 StepRow(tr("🍂 Листики", "🍂 Leaves"), p.leaves, 0..8) { p.leaves = it }
                 StepRow(tr("🌸 Лепестки", "🌸 Petals"), p.petals, 0..8) { p.petals = it }
                 StepRow(tr("✨ Искры", "✨ Sparks"), p.sparks, 0..10) { p.sparks = it }
-                SliderRow(tr("🌧️ Дождь", "🌧️ Rain"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
+                SliderRow(tr("💧 Сила дождя", "💧 Rain strength"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
+                SliderRow(tr("🌦 Громкость дождя", "🌦 Rain volume"), p.rainVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }) { p.rainVolume = it }
+                SliderRow(tr("⛈ Гром", "⛈ Thunder"), p.thunderVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }, onDone = { app.sfx.thunder(0.5f) }) { p.thunderVolume = it }
+                if (p.muted || !p.sfx) Text(tr("Сейчас звуки леса выключены, включить их можно в разделе «Звук и музыка».", "Forest sounds are off now, turn them on in “Sound and music”."), style = MaterialTheme.typography.bodySmall)
             }
             Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -350,6 +353,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { app.sfx.open(); part = "about" }
             }
             PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
+            GhostButton(tr("🚪 Выход", "🚪 Exit"), Modifier.fillMaxWidth()) { if (game.world.anyRunning) askExit = true else app.exit(ctx) }
             Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Text(
                 tr("© 2026 Vestimo Studio. Все права защищены. Копировать, изменять и продавать без разрешения автора нельзя.", "© 2026 Vestimo Studio. All rights reserved. No copying, modifying or selling without the author's permission."),
@@ -368,6 +372,15 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
         tr("Вернуть настройки?", "Reset settings?"), tr("Звук, лес и скин станут как в начале. Тыквы и статистика останутся.", "Sound, forest and skin go back to defaults. Pumpkins and stats stay."),
         tr("Вернуть", "Reset"), { askReset = false },
     ) { askReset = false; p.reset(); own.show(""); L.apply(p.lang); game.rulesChanged() }
+    if (askExit) ForestDialog({ askExit = false }) {
+        DialogTitle(tr("Выйти?", "Exit?"))
+        DialogText(tr("Тыквы ещё в работе. Время может идти и без приложения, а можно поставить всё на паузу.", "Pumpkins are still at work. Time can keep running without the app, or you can pause everything."))
+        PrimaryButton(tr("Выйти, время пусть идёт", "Exit, keep the time running"), Modifier.fillMaxWidth()) { askExit = false; app.exit(ctx) }
+        Spacer(Modifier.height(8.dp))
+        GhostButton(tr("Поставить всё на паузу и выйти", "Pause everything and exit"), Modifier.fillMaxWidth(), color = Pal.Gold) { askExit = false; game.pauseEverywhere(); app.exit(ctx) }
+        Spacer(Modifier.height(8.dp))
+        GhostButton(tr("Остаться", "Stay"), Modifier.fillMaxWidth()) { askExit = false }
+    }
     if (about) AboutDialog { about = false }
     if (rights) RightsDialog { rights = false }
 }
@@ -382,8 +395,8 @@ private fun RightsDialog(onClose: () -> Unit) {
         full.let { id ->
             if (id == null) {
                 DialogText(tr(
-                    "© 2026 Vestimo Studio. Все права защищены.\n\nPumpky можно бесплатно скачивать и использовать. Копировать, изменять, продавать и распространять программу или её части без письменного разрешения автора нельзя.\n\nЧужие части остаются под своими лицензиями: шрифты Comfortaa и Unbounded (SIL OFL 1.1), библиотеки Android и Kotlin (Apache 2.0). Музыка: Alexandr Zhelanov, cynicmusic, Augmentality, HitCtrl, Scott Buckley (подробности ниже). Звук заставки: «Autumn, fall background», Pixabay Content License. Гром и карканье: xUMR, WuxiaScrub, Jofae (CC0).",
-                    "© 2026 Vestimo Studio. All rights reserved.\n\nPumpky is free to download and use. Copying, modifying, selling or distributing the app or its parts without the author's written permission is not allowed.\n\nThird-party parts keep their own licenses: Comfortaa and Unbounded fonts (SIL OFL 1.1), Android and Kotlin libraries (Apache 2.0). Music: Alexandr Zhelanov, cynicmusic, Augmentality, HitCtrl, Scott Buckley (details below). Intro sound: “Autumn, fall background”, Pixabay Content License. Thunder and caws: xUMR, WuxiaScrub, Jofae (CC0).",
+                    "© 2026 Vestimo Studio. Все права защищены.\n\nPumpky можно бесплатно скачивать и использовать. Копировать, изменять, продавать и распространять программу или её части без письменного разрешения автора нельзя.\n\nЧужие части остаются под своими лицензиями: шрифты Comfortaa и Unbounded (SIL OFL 1.1), библиотеки Android и Kotlin (Apache 2.0). Музыка: Alexandr Zhelanov, cynicmusic, Augmentality, HitCtrl, Scott Buckley (подробности ниже). Звук заставки: «Autumn, fall background», Pixabay Content License. Гром и карканье: xUMR, WuxiaScrub, Jofae (CC0). Смех: AuraVoice (CC0). Волки, лягушка и дождь: National Park Service, США (общественное достояние).",
+                    "© 2026 Vestimo Studio. All rights reserved.\n\nPumpky is free to download and use. Copying, modifying, selling or distributing the app or its parts without the author's written permission is not allowed.\n\nThird-party parts keep their own licenses: Comfortaa and Unbounded fonts (SIL OFL 1.1), Android and Kotlin libraries (Apache 2.0). Music: Alexandr Zhelanov, cynicmusic, Augmentality, HitCtrl, Scott Buckley (details below). Intro sound: “Autumn, fall background”, Pixabay Content License. Thunder and caws: xUMR, WuxiaScrub, Jofae (CC0). Laughter: AuraVoice (CC0). Wolves, frog and rain: U.S. National Park Service (public domain).",
                 ))
                 GhostButton(tr("Музыка: авторы и лицензии", "Music: authors and licenses"), Modifier.fillMaxWidth()) { full = R.raw.license_music }
                 GhostButton(tr("Лицензия шрифтов", "Font license"), Modifier.fillMaxWidth()) { full = R.raw.license_ofl }

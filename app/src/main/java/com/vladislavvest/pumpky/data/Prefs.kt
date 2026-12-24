@@ -55,7 +55,9 @@ class Prefs(ctx: Context) {
     var track by str("track", "")
     var ownTrackName by str("ownTrackName", "", false)
     var musicInBackground by bool("musicInBackground", true)
-    var weatherVolume by int("weatherVolume", 70)
+    /** Раньше дождь и гром были на одном ползунке: что человек выбрал, то и остаётся. */
+    var rainVolume by int("rainVolume", sp.getInt("weatherVolume", 60))
+    var thunderVolume by int("thunderVolume", sp.getInt("weatherVolume", 70))
     var signalsIgnoreMute by bool("signalsIgnoreMute", true)
 
     // лес

@@ -86,6 +86,9 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     /** [minR] — палец: ближе этого к цели, в пикселях картинки, тоже считается попаданием. */
     abstract fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit
     abstract fun DrawScope.draw(f: Fit, t: Float, dt: Float)
+    /** Кто-то пролетает прямо под пальцем: спрашиваем раньше светлячков и луны. */
+    open fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = false
+
     /** То, что летит перед карточками. */
     open fun DrawScope.front(f: Fit, t: Float, stage: Stage) {}
 
@@ -163,7 +166,8 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
         var dx = 0f; var dy = 0f
     }
 
-    protected inline fun DrawScope.mesh(s: Sheet, f: Fit, alpha: Float = 1f, move: Sheet.(Int) -> Unit) {
+    /** [dye] — перекрасить картинку. */
+    protected inline fun DrawScope.mesh(s: Sheet, f: Fit, alpha: Float = 1f, dye: android.graphics.ColorFilter? = null, move: Sheet.(Int) -> Unit) {
         if (alpha < 0.01f) return
         for (i in 0 until s.n) {
             s.dx = 0f; s.dy = 0f
@@ -171,12 +175,13 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
             s.out[2 * i] = f.left + (s.px[i] + s.dx) * f.k
             s.out[2 * i + 1] = f.top + (s.py[i] + s.dy) * f.k
         }
-        show(s, alpha)
+        show(s, alpha, dye)
     }
 
-    @PublishedApi internal fun DrawScope.show(s: Any, alpha: Float) {
+    @PublishedApi internal fun DrawScope.show(s: Any, alpha: Float, dye: android.graphics.ColorFilter?) {
         s as Sheet
         paint.alpha = (255 * min(1f, alpha)).toInt()
+        paint.colorFilter = dye
         drawIntoCanvas { it.nativeCanvas.drawBitmapMesh(s.bmp, s.cols, s.rows, s.out, 0, null, 0, paint) }
     }
 
@@ -216,6 +221,21 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
             else -> null
         }
     }
+}
+
+/** Порыв ветра: каждый раз своя сила, скорость и сторона. [secs] — сколько длится. */
+class Gust(val at: Float, val side: Float = if (kotlin.random.Random.nextBoolean()) 1f else -1f) {
+    val power = 0.35f + 0.9f * kotlin.random.Random.nextFloat()
+    val speed = 0.65f + 0.8f * kotlin.random.Random.nextFloat()
+    val shake = kotlin.random.Random.nextFloat() * 6f
+}
+
+/** Летучая мышь из трёх кадров (bats.webp): крылья вверх, в стороны, вниз. [c] — середина тела. */
+internal fun DrawScope.bat(sheet: ImageBitmap, c: Offset, k: Float, phase: Float, turn: Float, alpha: Float) {
+    val n = intArrayOf(0, 1, 2, 1)[((phase % 4f) + 4f).toInt() % 4]
+    val w = (200 * k).toInt(); val h = (150 * k).toInt()
+    if (w < 2 || alpha < 0.01f) return
+    rotate(turn, c) { drawImage(sheet, IntOffset(n * 200, 0), IntSize(200, 150), IntOffset((c.x - w / 2f).toInt(), (c.y - h * 0.52f).toInt()), IntSize(w, h), alpha = min(1f, alpha), colorFilter = Living.HILL) }
 }
 
 /** Сколько раз подряд быстро нажали. */
