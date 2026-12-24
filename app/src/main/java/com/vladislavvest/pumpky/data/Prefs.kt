@@ -104,6 +104,8 @@ class Prefs(ctx: Context) {
     var knocks by int("knocks", 0, false)
     var noteDay by long("noteDay", 0L)
     /** Кошка уже показывала новичку на луну. */
+    /** Проверку приколов открыли паролем. */
+    var pranksOpen by bool("pranksOpen", false, false)
     var moonHint by bool("moonHint", false, false)
     /** Что кошка уже подсказывала, через запятую, и через сколько прогулок скажет ещё. */
     var catHints by str("catHints", "", false)
@@ -126,7 +128,7 @@ class Prefs(ctx: Context) {
         m.forEach { (k, v) -> if (k !in LOCAL) loads[k]?.invoke(v) }
     }
 
-    private companion object { val LOCAL = setOf("updateRemindAt", "askedNotify", "batteryAsked", "welcomed", "ownBg", "ownTrackName", "knockDay", "knocks", "noteDay") }
+    private companion object { val LOCAL = setOf("pranksOpen", "updateRemindAt", "askedNotify", "batteryAsked", "welcomed", "ownBg", "ownTrackName", "knockDay", "knocks", "noteDay") }
 
     /** Дождаться, пока всё запишется. */
     fun flush() { sp.edit().commit() }

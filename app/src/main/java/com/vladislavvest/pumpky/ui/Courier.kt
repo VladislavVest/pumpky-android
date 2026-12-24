@@ -61,7 +61,7 @@ class Courier(res: Resources) {
     fun catch(stage: Stage) {
         if (caught || at == null) return
         caught = true; fall = 0f; fallFrom = at!!; at = null
-        stage.sfx.caw(); stage.sfx.wings(); stage.achieve("crowbox_hello"); stage.bump("raven")
+        stage.sfx.caw(); stage.achieve("crowbox_hello"); stage.bump("raven")
         // скриншот падает прямо к тебе и раскрывается
         stage.after(750) { Pranks.shot = Postcard.next() }
     }
@@ -76,7 +76,7 @@ class Courier(res: Resources) {
                 wait -= dt
                 // сначала слышно, потом видно
                 if (wait < 1.7f && !called) { called = true; stage.sfx.caw(0.9f); stage.after(650) { stage.sfx.caw(0.7f) } }
-                if (wait <= 0f) { flight = 0f; asked = false; caught = false; high = 0.20f + Random.nextFloat() * 0.34f; stage.sfx.wings() }
+                if (wait <= 0f) { flight = 0f; asked = false; caught = false; high = 0.20f + Random.nextFloat() * 0.34f }
             }
         } else {
             flight += dt

@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.vladislavvest.pumpky.BuildConfig
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.Jokes
@@ -69,12 +68,12 @@ object Pranks {
         else -> null
     }
 
-    // ---------- Проверка приколов, только в тестовых сборках ----------
+    // ---------- Проверка приколов. В меню её нет, пока не откроют: номер версии внизу меню и пароль ----------
 
     /** [look] — на какой поляне показать, null — на той, что открыта. [zen] — без карточек. */
     class Test(val look: String?, val name: String, val zen: Boolean, val run: (Living?, Float, Stage) -> Unit)
 
-    val testing get() = "-test" in BuildConfig.VERSION_NAME
+    const val PASSWORD = "1031"
     var test by mutableStateOf<Test?>(null)
     var again by mutableIntStateOf(0)
 
@@ -212,11 +211,11 @@ fun HatThief(id: Int, target: () -> Rect?, onDone: () -> Unit) {
         val sfx = PumpkyApp.instance.sfx
         sfx.caw(0.7f)
         delay((GRAB * 1000).toLong())
-        Pranks.hatless = id; sfx.wings(); delay(300); sfx.caw()
+        Pranks.hatless = id; delay(300); sfx.caw()
         delay(((BACK - GRAB) * 1000).toLong() - 300)
         sfx.caw(0.6f)
         delay(((DROP - BACK) * 1000).toLong())
-        Pranks.hatless = null; sfx.wings()
+        Pranks.hatless = null
         delay(((END - DROP) * 1000).toLong())
         onDone()
     }

@@ -103,8 +103,16 @@ class Sfx(private val app: PumpkyApp) {
 
     /** Вороны: [k] — насколько близко. */
     fun caw(k: Float = 1f) = play(cawId, 0.35f * k, 0.82f + (Math.random() * 0.35).toFloat())
-    fun wings() = play(wingsId, 0.5f)
-    fun swarm() { play(wingsId, 0.9f, 0.8f); play(wingsId, 0.8f, 1.2f); vibrate(longArrayOf(0, 60, 60, 60, 60, 120)) }
+    private var flappedAt = -WINGS_REST
+    /** Крылья слышно только на взлёте всей стаи и редко. Одинокий ворон и сова летают бесшумно. */
+    fun wings() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - flappedAt < WINGS_REST) return
+        flappedAt = now
+        play(wingsId, 0.2f, 0.92f + (Math.random() * 0.12).toFloat())
+    }
+    /** Вороны закрывают весь экран. */
+    fun swarm() { play(wingsId, 0.32f, 0.8f); vibrate(longArrayOf(0, 60, 60, 60, 60, 120)) }
 
     /** Мельница: порыв ветра, шаги по снегу, кто-то дышит рядом. */
     fun gust(power: Float = 0.6f) = play(winds.random(), 0.2f + 0.42f * power, 0.72f + 0.4f * power + (Math.random() * 0.12).toFloat())
@@ -210,5 +218,10 @@ class Sfx(private val app: PumpkyApp) {
     fun stopSignal() {
         signalPlayer?.let { runCatching { it.release() } }
         signalPlayer = null
+    }
+
+    private companion object {
+        /** Не чаще, чем раз в столько миллисекунд. */
+        const val WINGS_REST = 40_000L
     }
 }

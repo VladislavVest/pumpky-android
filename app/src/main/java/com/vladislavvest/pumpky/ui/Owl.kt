@@ -47,13 +47,12 @@ class Owl(res: Resources) {
         if (here(t)) return
         comeAt = t; goAt = -100f; wokeAt = -100f; pokes = 0; reading = read
         stay = 45f + Random.nextFloat() * 35f; side = if (Random.nextBoolean()) 1f else -1f
-        stage.sfx.wings()
     }
 
     fun leave(t: Float, stage: Stage, angry: Boolean = false) {
         if (!here(t) || goAt > 0f) return
         goAt = t; side = if (Random.nextBoolean()) 1f else -1f
-        stage.sfx.wings(); if (angry) stage.sfx.hoot()
+        if (angry) stage.sfx.hoot()
     }
 
     /** Дёрнули за перо: просыпается и возмущается, но не улетает. */

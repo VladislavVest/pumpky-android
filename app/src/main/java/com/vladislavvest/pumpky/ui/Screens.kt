@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -207,6 +208,9 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
 
     BackHandler(part != "") { part = "" }
     val back = { part = "" }
+    val knocks = remember { Taps(7, 3f) }
+    var secret by remember { mutableStateOf(false) }
+    if (secret) PasswordDialog({ secret = false }) { p.pranksOpen = true; secret = false }
     var hello by remember { mutableStateOf(false) }
     var battery by remember { mutableStateOf(false) }
     if (hello) { WelcomeScreen(tr("Понятно", "Got it")) { hello = false }; return }
@@ -215,7 +219,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
         "pranks" -> Page(tr("Проверка приколов", "Easter egg check"), back) {
             var place by rememberSaveable { mutableStateOf(lastPlace) }
             Section(tr("Где смотреть", "Where")) {
-                Text(tr("Этот экран есть только в тестовой сборке. Выбери место, потом прикол: он сразу начнётся.", "This screen exists only in test builds. Pick a place, then a prank: it starts right away."), style = MaterialTheme.typography.bodySmall)
+                Text(tr("Выбери место, потом прикол: он сразу начнётся.", "Pick a place, then a prank: it starts right away."), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("" to tr("🎃 Везде", "🎃 Everywhere"), com.vladislavvest.pumpky.data.FOREST_SCENE to tr("Лес", "Forest"), HUT_SCENE to tr("Избушка", "Hut"), STAIRS_SCENE to tr("Лестница", "Stairs"), RAVENS_SCENE to tr("Вороны", "Ravens"), MILL_SCENE to tr("Мельница", "Mill"))
@@ -228,6 +232,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 }
                 list.forEach { LinkRow(it.name) { Pranks.test = it; onBack() } }
             }
+            GhostButton(tr("Спрятать снова", "Hide again"), Modifier.fillMaxWidth()) { app.sfx.click(); p.pranksOpen = false; part = "" }
         }
         "pumpkins" -> Page(tr("Тыквы", "Pumpkins"), back) {
             Section(tr("Вид", "Look")) {
@@ -358,14 +363,14 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
             Panel(Modifier.fillMaxWidth()) {
                 if (BuildConfig.SELF_UPDATE) UpdateRow()
-                if (Pranks.testing) LinkRow(tr("🧪 Проверка приколов", "🧪 Easter egg check"), tr("Только в тестовой сборке", "Test builds only")) { app.sfx.open(); part = "pranks" }
+                if (p.pranksOpen) LinkRow(tr("🧪 Проверка приколов", "🧪 Easter egg check"), tr("Любой прикол сразу", "Any prank right away")) { app.sfx.open(); part = "pranks" }
                 LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
                 LinkRow(tr("💾 Сохранение в файл", "💾 Save to a file"), tr("Чтобы всё не пропало с телефоном", "So nothing is lost with the phone")) { app.sfx.open(); part = "backup" }
                 LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
                 LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { app.sfx.open(); part = "about" }
             }
             PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
-            Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { if (!p.pranksOpen && knocks.hit(android.os.SystemClock.uptimeMillis() / 1000f)) secret = true }, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Text(
                 tr("© 2026 Vestimo Studio. Все права защищены. Копировать, изменять и продавать без разрешения автора нельзя.", "© 2026 Vestimo Studio. All rights reserved. No copying, modifying or selling without the author's permission."),
                 Modifier.fillMaxWidth().clickable { app.sfx.click(); rights = true }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = Pal.Muted, textAlign = TextAlign.Center,

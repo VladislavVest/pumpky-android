@@ -136,7 +136,7 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
             Bat(Random.nextFloat() * 1.3f, 1.9f + Random.nextFloat() * 1.3f, Offset(509f + side * (60f + 260f * Random.nextFloat()), 330f + 420f * Random.nextFloat()),
                 Offset(470f + side * (560f + 250f * Random.nextFloat()), -150f + 1100f * Random.nextFloat()), 0.9f + 1.5f * Random.nextFloat(), 15f + 6f * Random.nextFloat(), Random.nextFloat() * 6f)
         }
-        stage.sfx.squeak(); stage.sfx.wings(); stage.after(600) { stage.sfx.squeak() }; stage.after(900) { stage.sfx.wings() }
+        stage.sfx.squeak(); stage.sfx.wings(); stage.after(600) { stage.sfx.squeak() }
     }
 
     private fun weave(t: Float) {

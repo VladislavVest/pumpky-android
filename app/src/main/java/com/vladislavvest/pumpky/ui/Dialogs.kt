@@ -76,6 +76,28 @@ private fun TwoButtons(left: String, onLeft: () -> Unit, right: String, onRight:
     }
 }
 
+/** Пароль от спрятанного пункта меню. */
+@Composable
+fun PasswordDialog(onClose: () -> Unit, onRight: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    fun check() { if (text.trim() == Pranks.PASSWORD) { PumpkyApp.instance.sfx.gold(); onRight() } else { wrong = true; text = "" } }
+    ForestDialog(onClose) {
+        DialogTitle(tr("Пароль", "Password"))
+        OutlinedTextField(
+            text, { if (it.length <= 12) { text = it; wrong = false } }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, isError = wrong,
+            placeholder = { Text(if (wrong) tr("Не подошёл, попробуй ещё", "That's not it, try again") else tr("Скажи волшебное число", "Say the magic number"), color = Pal.Muted) },
+            textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { check() }),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Pal.Amber, unfocusedBorderColor = Pal.PanelBorder, cursorColor = Pal.Orange),
+        )
+        PrimaryButton(tr("Открыть", "Open"), Modifier.fillMaxWidth()) { check() }
+    }
+}
+
 /** Название тыквы и удаление. */
 @Composable
 fun EditDialog(p: Pumpkin, onClose: () -> Unit) {
