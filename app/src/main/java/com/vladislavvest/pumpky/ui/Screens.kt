@@ -81,6 +81,10 @@ fun AppRoot(start: String = "main") {
     val app = PumpkyApp.instance
     var screen by rememberSaveable { mutableStateOf(start) }
     BackHandler(screen != "main") { screen = "main" }
+    if (!app.prefs.welcomed) {
+        WelcomeScreen(tr("Посадить первую тыкву", "Plant the first pumpkin")) { app.prefs.welcomed = true }
+        return
+    }
     when (screen) {
         "menu" -> SettingsScreen({ screen = "main" }, { screen = "stats" })
         "pranks" -> SettingsScreen({ screen = "main" }, { screen = "stats" }, "pranks")
@@ -191,6 +195,10 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
 
     BackHandler(part != "") { part = "" }
     val back = { part = "" }
+    var hello by remember { mutableStateOf(false) }
+    var battery by remember { mutableStateOf(false) }
+    if (hello) { WelcomeScreen(tr("Понятно", "Got it")) { hello = false }; return }
+    if (battery) BatteryDialog { battery = false }
     key(part) { when (part) {
         "pranks" -> Page(tr("Проверка приколов", "Easter egg check"), back) {
             var place by rememberSaveable { mutableStateOf(lastPlace) }
@@ -301,10 +309,14 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
         }
 
+        "backup" -> Page(tr("Сохранение", "Save file"), back) { BackupPanel() }
+
         "about" -> Page(tr("О приложении", "About"), back) {
             Panel(Modifier.fillMaxWidth()) {
+                LinkRow(tr("🎃 Знакомство с Pumpky", "🎃 Meet Pumpky"), tr("Что это и зачем", "What it is and why")) { app.sfx.open(); hello = true }
                 LinkRow(tr("❓ Как всё устроено", "❓ How it works")) { about = true }
                 LinkRow(tr("🖥 Pumpky для компьютера", "🖥 Pumpky for desktop"), tr("Тот же лес для Windows", "The same forest for Windows")) { PumpkyApp.open(ctx, PumpkyApp.DESKTOP_URL) }
+                if (Xiaomi.here) LinkRow(tr("🔋 Чтобы таймер не молчал", "🔋 So the timer never goes silent"), tr("Настройки для Xiaomi, Redmi и POCO", "Settings for Xiaomi, Redmi and POCO")) { battery = true }
                 LinkRow(tr("🔒 Политика конфиденциальности", "🔒 Privacy policy"), tr("Коротко: мы ничего о тебе не собираем", "In short: we collect nothing about you")) { PumpkyApp.open(ctx, PumpkyApp.PRIVACY_URL) }
                 LinkRow(tr("©️ Права и лицензии", "©️ Rights and licenses"), tr("Что можно, что нельзя и чьи шрифты", "What is allowed and whose fonts these are")) { rights = true }
                 LinkRow(tr("🔄 Настройки по умолчанию", "🔄 Default settings"), color = Pal.Muted) { askReset = true }
@@ -333,6 +345,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 if (BuildConfig.SELF_UPDATE) UpdateRow()
                 if (Pranks.testing) LinkRow(tr("🧪 Проверка приколов", "🧪 Easter egg check"), tr("Только в тестовой сборке", "Test builds only")) { app.sfx.open(); part = "pranks" }
                 LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
+                LinkRow(tr("💾 Сохранение в файл", "💾 Save to a file"), tr("Чтобы всё не пропало с телефоном", "So nothing is lost with the phone")) { app.sfx.open(); part = "backup" }
                 LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
                 LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { app.sfx.open(); part = "about" }
             }

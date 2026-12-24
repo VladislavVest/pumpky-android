@@ -6,6 +6,10 @@ import androidx.annotation.RawRes
 import androidx.compose.runtime.mutableStateOf
 import com.vladislavvest.pumpky.Own
 import com.vladislavvest.pumpky.R
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -13,13 +17,25 @@ import kotlin.reflect.KProperty
 class Prefs(ctx: Context) {
     private val sp: SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val resets = mutableListOf<() -> Unit>()
+    private val loads = HashMap<String, (JsonPrimitive) -> Unit>()
 
     private val month = java.time.LocalDate.now().monthValue
 
     private inner class P<T>(val key: String, val def: T, val read: SharedPreferences.() -> T, val write: SharedPreferences.Editor.(T) -> Unit, resettable: Boolean) :
         ReadWriteProperty<Any?, T> {
         private val st = mutableStateOf(sp.read())
-        init { if (resettable) resets += { set(def) } }
+        init {
+            if (resettable) resets += { set(def) }
+            loads[key] = { v ->
+                val ok = when (def) {
+                    is Boolean -> v.booleanOrNull
+                    is Int -> v.intOrNull?.coerceIn(0, if (key.startsWith("pomo")) 90 else 100)
+                    is Long -> v.longOrNull
+                    else -> v.takeIf { it.isString }?.content?.take(80)
+                }
+                @Suppress("UNCHECKED_CAST") if (ok != null) set(ok as T)
+            }
+        }
         private fun set(v: T) { st.value = v; sp.edit().apply { write(v) }.apply() }
         override fun getValue(thisRef: Any?, property: KProperty<*>): T = st.value
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) = set(value)
@@ -77,6 +93,25 @@ class Prefs(ctx: Context) {
 
     /** Сколько шагов к тебе сделал снеговик у мельницы. */
     var snowman by int("snowman", 0, false)
+
+    /** Уже познакомились, уже спрашивали про батарею, что ответили на «Понравилось?» и когда всё началось. */
+    var welcomed by bool("welcomed", false, false)
+    var batteryAsked by bool("batteryAsked", false, false)
+    var supportState by int("supportState", 0, false)
+    var supportDay by long("supportDay", 0L)
+    var firstDay by long("firstDay", 0L)
+
+    /** Настройки для файла сохранения. То, что относится только к этому телефону, остаётся здесь. */
+    fun export(): Map<String, JsonPrimitive> = sp.all.filterKeys { it in loads && it !in LOCAL }.mapNotNull { (k, v) ->
+        when (v) { is Boolean -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is String -> k to JsonPrimitive(v); else -> null }
+    }.toMap()
+
+    fun import(m: Map<String, JsonPrimitive>) {
+        reset()
+        m.forEach { (k, v) -> if (k !in LOCAL) loads[k]?.invoke(v) }
+    }
+
+    private companion object { val LOCAL = setOf("updateRemindAt", "askedNotify", "batteryAsked", "welcomed", "ownBg", "ownTrackName") }
 
     fun reset() = resets.forEach { it() }
 

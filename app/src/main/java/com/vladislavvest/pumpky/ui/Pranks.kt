@@ -85,8 +85,14 @@ object Pranks {
             Test(null, tr("Дело «Crowbox»", "A task named «Crowbox»"), true) { _, _, _ -> game.react(0, Word.CROWBOX) },
             Test(null, tr("Кошка гонится за светлячком", "The cat chases a firefly"), true) { _, _, _ -> CatWish.hunt = true; game.react(0, Word.CAT) },
             Test(null, tr("Ворон крадёт шапку у тыквы", "The raven steals a pumpkin's hat"), false) { _, _, s -> if (game.state.pumpkins.any { !it.popped }) { santa = true; steal++ } else s.say(needPumpkin()) },
+            Test(null, tr("Карточка «Нравится Pumpky?»", "The «Enjoying Pumpky?» card"), false) { _, _, _ -> card = Card.SUPPORT },
+            Test(null, tr("Подсказка для Xiaomi", "The Xiaomi hint"), false) { _, _, _ -> card = Card.BATTERY },
         )
     }
+
+    /** Окна, которые сами появляются редко. */
+    enum class Card { SUPPORT, BATTERY }
+    var card by mutableStateOf<Card?>(null)
 
     private fun needPumpkin() = tr("Сначала посади тыкву", "Plant a pumpkin first")
 }

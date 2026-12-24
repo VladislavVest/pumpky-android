@@ -40,7 +40,7 @@ private object Icons {
     const val COLS = 6
     val AT: Map<String, Int> = listOf(
         "🎯", "⏱", "➕", "📊", "⚙", "🔥", "🌲", "🔊", "🔇", "🏞", "🎃", "🌧", "🎵", "🍅", "🏆", "💬", "🌙", "🔄", "🧡", "🗑",
-        "❄", "🌸", "🔒", "❓", "🖥", "🖼", "🔔", "📅", "✨", "☕", "✎", "🧪", "🍂", "🐈", "👻", "©",
+        "❄", "🌸", "🔒", "❓", "🖥", "🖼", "🔔", "📅", "✨", "☕", "✎", "🧪", "🍂", "🐈", "👻", "©", "🔋", "💾",
     ).withIndex().associate { (i, s) -> s to i } + mapOf("🌱" to 2, "🌠" to 28)
 
     /** Куски строки: обычный текст или номер иконки. */
@@ -94,7 +94,7 @@ private fun Picture(n: Int, modifier: Modifier) {
 /** Иконка отдельно от текста. */
 @Composable
 fun Ico(emoji: String, size: Dp, modifier: Modifier = Modifier) {
-    val n = Icons.split(emoji).firstOrNull() as? Int ?: return
+    val n = Icons.AT[emoji.removeSuffix("\uFE0F")] ?: return
     Picture(n, modifier.size(size))
 }
 

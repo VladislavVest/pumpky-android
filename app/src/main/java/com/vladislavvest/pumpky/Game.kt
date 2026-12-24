@@ -9,7 +9,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.vladislavvest.pumpky.data.Backup
 import com.vladislavvest.pumpky.data.Event
+import com.vladislavvest.pumpky.data.Support
 import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.GameState
@@ -86,7 +88,39 @@ class Game(private val app: PumpkyApp) {
     }
 
     /** Вызывается один раз, когда приложение полностью собрано. */
-    fun begin() { tick(); changed() }
+    fun begin() {
+        if (prefs.firstDay == 0L) prefs.firstDay = world.stats.days.keys.minOrNull()?.coerceAtMost(today()) ?: today()
+        // кто уже растил тыквы, тому знакомство не нужно
+        if (!prefs.welcomed && (world.stats.allPopped > 0 || world.glades.any { it.pumpkins.isNotEmpty() })) prefs.welcomed = true
+        tick(); changed()
+    }
+
+    // ---------- Сохранение в файл ----------
+
+    fun backup(): Backup {
+        tick()
+        return Backup(Backup.APP, Backup.FORMAT, BuildConfig.VERSION_NAME, System.currentTimeMillis(), world, prefs.export())
+    }
+
+    /** Заменить всё на сохранённое. Таймеры в нём шли по часам другого запуска, поэтому тыквы встают на паузу, а время остаётся. */
+    fun restore(b: Backup) {
+        app.sfx.stopSignal()
+        forget()
+        news.clear()
+        prefs.import(b.settings)
+        if (prefs.track == Own.TRACK && !app.own.hasTrack) prefs.track = ""
+        val t = SystemClock.elapsedRealtime()
+        now = t
+        world = World.afterReboot(b.world, t, Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)).let { w -> w.copy(alarmRang = false, glades = w.glades.map { it.copy(goalReached = 0) }) }
+        L.apply(prefs.lang)
+        Notifier.createChannels(app)
+        changed()
+        app.own.sync()
+    }
+
+    /** Пора ли спросить «Понравилось?»: тыквы лопаются, никто не занят делом. */
+    fun supportDue(): Boolean = !world.anyRunning && !prefs.focus && !state.allPopped &&
+        Support.due(prefs.supportState, world.stats.allPopped, prefs.firstDay, prefs.supportDay, today())
 
     private fun wallOffset() = System.currentTimeMillis() - SystemClock.elapsedRealtime()
     fun today(): Long = GameLogic.dayOf(System.currentTimeMillis(), ZoneId.systemDefault())

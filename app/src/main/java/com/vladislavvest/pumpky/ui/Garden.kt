@@ -137,6 +137,21 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     }
     var boo by remember { mutableStateOf<Int?>(null) }
 
+    // лопнул тыкву и ничем не занят: можно спросить, нравится ли
+    var popped by remember { mutableStateOf(0) }
+    LaunchedEffect(popped) {
+        if (popped == 0) return@LaunchedEffect
+        delay(3_500)
+        if (test == null && !zen && !goalOpen && !alarmOpen && editing == null && game.supportDue()) Pranks.card = Pranks.Card.SUPPORT
+    }
+    // на Xiaomi один раз, когда впервые завели таймер, цель или дело
+    val waits = game.world.alarmAt != null || game.world.anyRunning || s.goalSince != null
+    LaunchedEffect(waits, alarmOpen, goalOpen) {
+        if (!waits || alarmOpen || goalOpen || prefs.batteryAsked || !Xiaomi.here) return@LaunchedEffect
+        delay(2_000)
+        if (com.vladislavvest.pumpky.notify.Notifier.allowed(app)) { prefs.batteryAsked = true; Pranks.card = Pranks.Card.BATTERY }
+    }
+
     LaunchedEffect(Unit) {
         game.fx.collect { fx ->
             when (fx) {
@@ -145,6 +160,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
                 Game.Fx.Bats -> bats = true
                 is Game.Fx.Boo -> boo = fx.id
                 is Game.Fx.Popped -> {
+                    popped++
                     val at = places[fx.id]?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: return@collect
                     val splat = if (fx.golden) GOLDEN_SPLAT else SKINS.skin(prefs.skin).splat
                     bursts += Burst(at, splat, fx.golden, fx.combo, prefs.popPower, prefs.skin)
@@ -244,6 +260,11 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     if (alarmOpen) AlarmDialog { alarmOpen = false }
     editing?.let { id -> s.pumpkins.firstOrNull { it.id == id }?.let { EditDialog(it) { editing = null } } }
     if (summary) SummaryDialog(onStay = { summary = false }, onNew = { summary = false; game.clearSession() })
+    when (Pranks.card) {
+        Pranks.Card.SUPPORT -> SupportDialog { Pranks.card = null }
+        Pranks.Card.BATTERY -> BatteryDialog { Pranks.card = null }
+        null -> Unit
+    }
     SignalDialogs()
 }
 
