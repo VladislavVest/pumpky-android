@@ -36,6 +36,7 @@ class Sfx(private val app: PumpkyApp) {
     private var rainStream = 0
     private var lastPop = -1
     private var signalPlayer: MediaPlayer? = null
+    private var introPlayer: MediaPlayer? = null
 
     init { pool.setOnLoadCompleteListener { _, id, _ -> if (id == rainId) { rainReady = true; syncRain() } } }
 
@@ -142,6 +143,20 @@ class Sfx(private val app: PumpkyApp) {
                 start()
             }
         }
+    }
+
+    /** Звук заставки. */
+    fun intro() {
+        val p = app.prefs
+        val v = 0.7f * p.volume / 100f
+        if (!p.sfx || p.muted || v <= 0f) return
+        stopIntro()
+        introPlayer = runCatching { MediaPlayer.create(app, R.raw.intro) }.getOrNull()?.apply { setVolume(v, v); start() }
+    }
+
+    fun stopIntro() {
+        introPlayer?.let { runCatching { it.release() } }
+        introPlayer = null
     }
 
     fun stopSignal() {

@@ -33,9 +33,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) app.updater.check(silent = true)
-        // пришли по сигналу или сессия уже идёт — заставка только мешает
+        // сработал сигнал: сразу показываем поляну, без заставки
         val w = app.game.world
-        val skipSplash = savedInstanceState != null || w.alarmRang || w.glades.any { it.anyRunning || it.goalReached > 0 || it.breakUntil != null || it.breakOver }
+        val skipSplash = savedInstanceState != null || w.alarmRang || w.glades.any { it.goalReached > 0 || it.breakOver }
         setContent {
             PumpkyTheme {
                 var splashDone by rememberSaveable { mutableStateOf(skipSplash) }

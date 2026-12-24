@@ -61,10 +61,14 @@ class Music(private val app: PumpkyApp) {
     /** Человек сам нажал «Музыка»: включаем, даже если играет другой плеер. */
     fun userTurnedOn() { interrupted = false; hasFocus = false; sync(force = true) }
 
+    /** Идёт заставка со своим звуком: музыка начнётся после неё. */
+    private var splash = false
+    fun waitForSplash(on: Boolean) { splash = on; sync() }
+
     fun onForeground() { interrupted = false }
 
     fun sync(force: Boolean = false) {
-        val want = enabled && !interrupted &&
+        val want = enabled && !interrupted && !splash &&
             (app.foreground || (app.prefs.musicInBackground && app.game.world.anyRunning && active))
         if (want) play(force) else pause()
         MusicService.sync(app)
