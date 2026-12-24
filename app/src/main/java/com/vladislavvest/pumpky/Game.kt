@@ -3,15 +3,19 @@ package com.vladislavvest.pumpky
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.vladislavvest.pumpky.data.Event
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.GameState
 import com.vladislavvest.pumpky.data.Pumpkin
 import com.vladislavvest.pumpky.data.SKINS
+import com.vladislavvest.pumpky.data.OWN_SCENE
 import com.vladislavvest.pumpky.data.Signal
+import com.vladislavvest.pumpky.data.World
 import com.vladislavvest.pumpky.data.skin
 import com.vladislavvest.pumpky.data.GOLDEN_SPLAT
 import com.vladislavvest.pumpky.notify.Notifier
@@ -28,7 +32,14 @@ class Game(private val app: PumpkyApp) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val prefs get() = app.prefs
 
-    var state by mutableStateOf(GameState()); private set
+    /** Все поляны. */
+    var world by mutableStateOf(World()); private set
+    private val view by derivedStateOf { world.view() }
+
+    /** Открытая поляна вместе с общей статистикой и таймером. */
+    var state: GameState
+        get() = view
+        private set(v) { world = world.put(v) }
 
     /** «Сейчас» для таймеров на экране. */
     var now by mutableLongStateOf(SystemClock.elapsedRealtime()); private set
@@ -56,8 +67,11 @@ class Game(private val app: PumpkyApp) {
     init {
         val t = SystemClock.elapsedRealtime()
         val boot = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)
-        val loaded = sp.getString("state", null)?.let { runCatching { json.decodeFromString<GameState>(it) }.getOrNull() } ?: GameState(at = t, boot = boot)
-        state = if (loaded.boot != boot || loaded.at > t) GameLogic.afterReboot(loaded, t, boot) else loaded
+        val loaded = sp.getString("world", null)?.let { runCatching { json.decodeFromString<World>(it) }.getOrNull() }?.takeIf { it.glades.isNotEmpty() }
+            // до полян всё лежало в «state»: это теперь первая поляна
+            ?: sp.getString("state", null)?.let { runCatching { World.of(json.decodeFromString<GameState>(it).copy(scene = if (prefs.ownBg) OWN_SCENE else "")) }.getOrNull() }
+            ?: World(at = t, boot = boot)
+        world = if (loaded.boot != boot || loaded.at > t) World.afterReboot(loaded, t, boot) else loaded
     }
 
     /** Вызывается один раз, когда приложение полностью собрано. */
@@ -71,36 +85,37 @@ class Game(private val app: PumpkyApp) {
         val t = SystemClock.elapsedRealtime()
         now = t
         if ((undo != null || removed != null) && t - undoAt > 6_000) { undo = null; removed = null }
-        val (s, signals) = GameLogic.advance(state, t, wallOffset(), prefs.rules)
-        state = s
-        if (signals.isNotEmpty()) {
+        val (w, events) = World.advance(world, t, wallOffset(), prefs.rules)
+        world = w
+        if (events.isNotEmpty()) {
             changed()
-            signals.forEach(::signal)
-        } else if (t - savedAt > 20_000 && (s.anyRunning || s.goalSince != null)) save()
+            events.forEach(::signal)
+        } else if (t - savedAt > 20_000 && w.glades.any { it.anyRunning || it.goalSince != null }) save()
     }
 
-    private fun signal(sig: Signal) {
+    private fun signal(e: Event) {
+        val sig = e.signal
         if (sig == Signal.HOUR) { achievementToast("hour_nonstop"); return }
-        if (app.foreground) app.sfx.signal(sig) else Notifier.signal(app, sig, state)
-        if (sig == Signal.GOAL) fx.tryEmit(Fx.Bats)
+        if (app.foreground) app.sfx.signal(sig) else Notifier.signal(app, sig, world.view(e.glade))
+        if (sig == Signal.GOAL && e.glade == world.current) fx.tryEmit(Fx.Bats)
     }
 
     private fun save() {
         savedAt = SystemClock.elapsedRealtime()
-        sp.edit().putString("state", json.encodeToString(state)).apply()
+        sp.edit().putString("world", json.encodeToString(world)).apply()
     }
 
     /** После каждого изменения: сохранить, перезавести сигнал, обновить уведомление и музыку. */
     fun changed() {
         save()
-        Notifier.schedule(app, GameLogic.next(state, prefs.rules))
+        Notifier.schedule(app, World.next(world, prefs.rules)?.let { it.at to it.signal })
         app.music.sync()
-        Notifier.syncOngoing(app, state)
+        Notifier.syncOngoing(app)
     }
 
-    private inline fun edit(f: (GameState) -> GameState) {
+    private inline fun edit(glade: Int = world.current, f: (GameState) -> GameState) {
         tick()
-        state = f(state)
+        world = world.put(f(world.view(glade)))
         changed()
     }
 
@@ -109,6 +124,50 @@ class Game(private val app: PumpkyApp) {
         if (v) { Notifier.clearSignals(app); app.music.onForeground() }
         changed()
     }
+
+    // ---------- Поляны ----------
+
+    fun gladeName(g: GameState): String = g.name.ifBlank { tr("Поляна ", "Garden ") + g.id }
+
+    /** Перейти на другую поляну. На прежней всё продолжает идти. */
+    fun open(id: Int) {
+        if (id == world.current || !world.has(id)) return
+        tick()
+        forget()
+        world = world.copy(current = id)
+        changed()
+        app.own.sync()
+    }
+
+    fun addGlade(name: String) {
+        if (world.glades.size >= World.MAX) return
+        tick()
+        forget()
+        val id = (1..World.MAX).first { !world.has(it) }
+        world = world.copy(glades = world.glades + GameState(id = id, name = name.trim().take(20)), current = id)
+        changed()
+        app.own.sync()
+    }
+
+    fun renameGlade(id: Int, name: String) = edit(id) { it.copy(name = name.trim().take(20)) }
+
+    /** У каждой поляны свой вид. */
+    fun setScene(id: Int, scene: String) = edit(id) { it.copy(scene = scene) }
+
+    fun removeGlade(id: Int) {
+        if (world.glades.size <= 1 || !world.has(id)) return
+        tick()
+        if (id == world.current) forget()
+        val i = world.glades.indexOfFirst { it.id == id }
+        val rest = world.glades.filter { it.id != id }
+        world = world.copy(glades = rest, current = if (id == world.current) rest[i.coerceAtMost(rest.lastIndex)].id else world.current)
+        changed()
+        app.own.forget(id)
+        app.own.sync()
+    }
+
+    /** «Вернуть» и комбо относятся к поляне, с которой уходим. */
+    private fun forget() { undo = null; removed = null; combo = 0; lastPopAt = 0 }
 
     // ---------- Сессия ----------
 
@@ -121,7 +180,8 @@ class Game(private val app: PumpkyApp) {
         undo = null; removed = null; combo = 0
         s.copy(
             pumpkins = List(count.coerceIn(1, GameLogic.MAX)) { fresh(it + 1) }, summaryShown = false,
-            goalBaseMs = 0, goalSince = if (s.goalMin > 0) now else null, goalReached = 0,
+            goalBaseMs = if (s.goalByWork) s.goalBaseMs else 0,
+            goalSince = if (s.goalByWork) s.goalSince else if (s.goalMin > 0) now else null, goalReached = 0,
             pomoMs = 0, breakUntil = null, breakOver = false, resumeIds = emptyList(),
         )
     }
@@ -130,7 +190,8 @@ class Game(private val app: PumpkyApp) {
     fun clearSession() = edit { s ->
         undo = null; removed = null
         s.copy(
-            pumpkins = emptyList(), summaryShown = false, goalBaseMs = 0, goalSince = null, goalReached = 0,
+            pumpkins = emptyList(), summaryShown = false, goalReached = 0,
+            goalBaseMs = if (s.goalByWork) s.goalBaseMs else 0, goalSince = if (s.goalByWork) s.goalSince else null,
             pomoMs = 0, breakUntil = null, breakOver = false, resumeIds = emptyList(),
         )
     }
@@ -143,7 +204,14 @@ class Game(private val app: PumpkyApp) {
         s.copy(pumpkins = list, breakUntil = if (p.running) s.breakUntil else null, breakOver = if (p.running) s.breakOver else false)
     }
 
-    fun pauseAll() = edit { s -> s.copy(pumpkins = s.pumpkins.map { GameLogic.pause(it, now) }) }
+    /** «Пауза» из шторки: останавливает тыквы на всех полянах. */
+    fun pauseEverywhere() {
+        tick()
+        world = world.copy(glades = world.glades.map { g -> g.copy(pumpkins = g.pumpkins.map { GameLogic.pause(it, now) }) })
+        changed()
+    }
+
+    fun pauseAll(glade: Int = world.current) = edit(glade) { s -> s.copy(pumpkins = s.pumpkins.map { GameLogic.pause(it, now) }) }
 
     fun pop(id: Int) {
         tick()
@@ -252,9 +320,10 @@ class Game(private val app: PumpkyApp) {
 
     // ---------- Цель ----------
 
-    fun setGoal(min: Int) = edit { s ->
-        val m = min.coerceIn(0, 999)
-        s.copy(goalMin = m, goalBaseMs = 0, goalSince = if (m > 0) now else null, goalReached = 0)
+    /** [byWork] — долгая цель: считаем только время, когда тыква в работе. */
+    fun setGoal(min: Int, byWork: Boolean = false, glade: Int = world.current) = edit(glade) { s ->
+        val m = min.coerceIn(0, if (byWork) 60_000 else 999)
+        s.copy(goalMin = m, goalByWork = byWork && m > 0, goalBaseMs = 0, goalSince = if (m > 0) now else null, goalReached = 0)
     }
 
     fun toggleGoalPause() = edit { s ->
@@ -262,7 +331,7 @@ class Game(private val app: PumpkyApp) {
     }
 
     /** Ответ на «Цель достигнута»: продолжаем — та же цель пошла заново. */
-    fun goalContinue() = edit { s -> s.copy(goalReached = 0, goalBaseMs = 0, goalSince = if (s.goalMin > 0) now else null) }
+    fun goalContinue(glade: Int = world.current) = edit(glade) { s -> s.copy(goalReached = 0, goalBaseMs = 0, goalSince = if (s.goalMin > 0) now else null) }
 
     // ---------- Таймер ----------
 
@@ -277,17 +346,21 @@ class Game(private val app: PumpkyApp) {
     // ---------- Помидоро ----------
 
     /** Пропустить перерыв или вернуться после него: те же тыквы снова в работе. */
-    fun resumeAfterBreak() = edit { s ->
+    fun resumeAfterBreak(glade: Int = world.current) = edit(glade) { s ->
         s.copy(
             pumpkins = s.pumpkins.map { if (it.id in s.resumeIds && !it.popped && !it.running) it.copy(runSince = now) else it },
             breakUntil = null, breakOver = false, resumeIds = emptyList(), pomoMs = 0,
         )
     }
 
-    fun endBreak() = edit { it.copy(breakUntil = null, breakOver = false, resumeIds = emptyList(), pomoMs = 0) }
+    fun endBreak(glade: Int = world.current) = edit(glade) { it.copy(breakUntil = null, breakOver = false, resumeIds = emptyList(), pomoMs = 0) }
 
     /** Помидоро включили, выключили или поменяли минуты. */
-    fun rulesChanged() = edit { s -> if (prefs.pomodoro) s else s.copy(pomoMs = 0, breakUntil = null, breakOver = false, resumeIds = emptyList()) }
+    fun rulesChanged() {
+        tick()
+        if (!prefs.pomodoro) world = world.copy(glades = world.glades.map { it.copy(pomoMs = 0, breakUntil = null, breakOver = false, resumeIds = emptyList()) })
+        changed()
+    }
 
     // ---------- Статистика ----------
 
@@ -317,4 +390,13 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "streak7" -> tr("Неделя в лесу", "A week in the woods") to tr("7 дней подряд с тыквами", "7 days in a row with pumpkins")
     "combo" -> tr("Комбо x3", "Combo x3") to tr("Лопни 3 тыквы подряд, каждую не позже 10 секунд", "Pop 3 pumpkins in a row within 10 seconds each")
     else -> tr("Кто здесь?", "Who's there?") to tr("Найди пасхалку", "Find the easter egg")
+}
+
+/** «60 мин» или, для долгой цели, «40 ч». */
+fun goalSpan(min: Int, byWork: Boolean): String = if (byWork) hours(min) + tr(" ч", " h") else "$min " + tr("мин", "min")
+
+/** Часы с десятыми: 3,5. */
+fun hours(min: Int): String {
+    val tenth = min / 6
+    return if (tenth % 10 == 0) "${tenth / 10}" else "${tenth / 10}" + tr(",", ".") + "${tenth % 10}"
 }

@@ -51,7 +51,7 @@ class Music(private val app: PumpkyApp) {
     val enabled: Boolean get() = app.prefs.run { music && !muted && volume > 0 && musicVolume > 0 }
 
     /** Нужна ли музыка с погашенным экраном: тогда её держит служба с уведомлением. */
-    val wantsService: Boolean get() = enabled && active && app.prefs.musicInBackground && app.game.state.anyRunning
+    val wantsService: Boolean get() = enabled && active && app.prefs.musicInBackground && app.game.world.anyRunning
 
     /** Человек сам нажал «Музыка»: включаем, даже если играет другой плеер. */
     fun userTurnedOn() { interrupted = false; hasFocus = false; sync(force = true) }
@@ -60,7 +60,7 @@ class Music(private val app: PumpkyApp) {
 
     fun sync(force: Boolean = false) {
         val want = enabled && !interrupted &&
-            (app.foreground || (app.prefs.musicInBackground && app.game.state.anyRunning && active))
+            (app.foreground || (app.prefs.musicInBackground && app.game.world.anyRunning && active))
         if (want) play(force) else pause()
         MusicService.sync(app)
     }

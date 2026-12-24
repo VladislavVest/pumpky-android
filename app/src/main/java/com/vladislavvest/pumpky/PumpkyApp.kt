@@ -37,6 +37,7 @@ class PumpkyApp : Application() {
         Notifier.createChannels(this)
         game = Game(this)
         game.begin()
+        own.sync()
     }
 
     companion object {

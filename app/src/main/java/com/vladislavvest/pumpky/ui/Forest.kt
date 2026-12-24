@@ -155,7 +155,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     val petals = remember(prefs.petals) { Random(23).let { r -> List(prefs.petals * 2) { Leaf(it, r, 0.62f) } } }
     val snow = remember(prefs.snow) { Random(11).let { r -> List(prefs.snow * 12) { Flake(it, r) } } }
     val raining = prefs.rain > 0
-    val rain = remember(raining) { Rain() }
+    val rain = Rain.shared
     val drops = remember(raining, scene) { if (raining) Rain.looks(scene) else emptyList() }
     var moonTaps by remember { mutableStateOf(listOf<Float>()) }
     var bolt by remember { mutableStateOf<Bolt?>(null) }

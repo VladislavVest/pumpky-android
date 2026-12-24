@@ -34,8 +34,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) app.updater.check(silent = true)
         // пришли по сигналу или сессия уже идёт — заставка только мешает
-        val s = app.game.state
-        val skipSplash = savedInstanceState != null || s.anyRunning || s.goalReached > 0 || s.alarmRang || s.breakUntil != null || s.breakOver
+        val w = app.game.world
+        val skipSplash = savedInstanceState != null || w.alarmRang || w.glades.any { it.anyRunning || it.goalReached > 0 || it.breakUntil != null || it.breakOver }
         setContent {
             PumpkyTheme {
                 var splashDone by rememberSaveable { mutableStateOf(skipSplash) }
@@ -55,8 +55,8 @@ class MainActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun AskNotifications() {
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { app.game.changed() }
-        val s = app.game.state
-        val need = s.anyRunning || s.goalSince != null || s.alarmAt != null
+        val w = app.game.world
+        val need = w.alarmAt != null || w.glades.any { it.anyRunning || it.goalSince != null }
         LaunchedEffect(need) {
             if (need && Build.VERSION.SDK_INT >= 33 && !app.prefs.askedNotify && !Notifier.allowed(this@MainActivity)) {
                 app.prefs.askedNotify = true

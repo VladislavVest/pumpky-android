@@ -22,6 +22,8 @@ import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.GameState
 import com.vladislavvest.pumpky.data.Signal
+import com.vladislavvest.pumpky.goalSpan
+import com.vladislavvest.pumpky.hours
 import com.vladislavvest.pumpky.tr
 import java.text.DateFormat
 import java.util.Date
@@ -67,8 +69,8 @@ object Notifier {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun action(ctx: Context, name: String, code: Int) = PendingIntent.getBroadcast(
-        ctx, code, Intent(ctx, SignalReceiver::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    private fun action(ctx: Context, name: String, code: Int, glade: Int = 0) = PendingIntent.getBroadcast(
+        ctx, code + glade * 10, Intent(ctx, SignalReceiver::class.java).setAction(name).putExtra(SignalReceiver.GLADE, glade), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     /** Заводим ближайший сигнал: он сработает, даже если телефон спит или выгрузил приложение. */
@@ -90,8 +92,12 @@ object Notifier {
     }
 
     /** Строка в шторке: какая тыква в работе и сколько уже. Время идёт само. */
-    fun ongoing(ctx: Context, s: GameState): Notification? {
+    fun ongoing(ctx: Context): Notification? {
         val game = (ctx.applicationContext as PumpkyApp).game
+        val all = game.world.glades.map { game.world.view(it.id) }
+        val many = all.size > 1
+        // главная — та, что запустили последней, на какой бы поляне она ни росла
+        val s = all.filter { it.anyRunning }.maxByOrNull { g -> g.pumpkins.maxOf { it.runSince ?: 0 } } ?: all.firstOrNull { it.breakUntil != null } ?: return null
         val now = SystemClock.elapsedRealtime()
         val wall = System.currentTimeMillis()
         val b = NotificationCompat.Builder(ctx, CH_WORK)
@@ -100,50 +106,53 @@ object Notifier {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(ctx))
-        s.breakUntil?.let { until ->
-            return b.setContentTitle(tr("☕ Перерыв", "☕ Break")).setContentText(tr("Тыквы подождут", "Pumpkins can wait"))
+        s.breakUntil?.takeIf { !s.anyRunning }?.let { until ->
+            return b.setContentTitle(tr("☕ Перерыв", "☕ Break")).setContentText((if (many) game.gladeName(s) + " · " else "") + tr("Тыквы подождут", "Pumpkins can wait"))
                 .setWhen(wall + until - now).setChronometerCountDown(true)
-                .addAction(0, tr("Пропустить", "Skip"), action(ctx, SignalReceiver.RESUME, 3)).build()
+                .addAction(0, tr("Пропустить", "Skip"), action(ctx, SignalReceiver.RESUME, 3, s.id)).build()
         }
-        val run = s.pumpkins.filter { it.running }
-        val main = run.maxByOrNull { it.runSince ?: 0 } ?: return null
-        val more = if (run.size > 1) tr(" и ещё ${run.size - 1}", " and ${run.size - 1} more") else ""
+        val main = s.pumpkins.filter { it.running }.maxByOrNull { it.runSince ?: 0 } ?: return null
+        val others = all.sumOf { g -> g.pumpkins.count { it.running } } - 1
+        val more = if (others > 0) tr(" и ещё $others", " and $others more") else ""
         val goal = s.goalSince?.takeIf { s.goalMin > 0 }?.let {
+            if (s.goalByWork) return@let tr("Цель: ", "Goal: ") + hours((s.goalMs(now) / 60_000).toInt()) + " / " + goalSpan(s.goalMin, true)
             val end = wall - now + it + s.goalMin * 60_000L - s.goalBaseMs
             tr("Цель ${s.goalMin} мин, до ", "Goal ${s.goalMin} min, until ") + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(end))
         }
-        return b.setContentTitle("🎃 " + game.titleOf(s, main) + more).setContentText(goal ?: tr("Тыква в работе", "Pumpkin at work"))
+        return b.setContentTitle("🎃 " + game.titleOf(s, main) + more).setContentText((if (many) game.gladeName(s) + " · " else "") + (goal ?: tr("Тыква в работе", "Pumpkin at work")))
             .setWhen(wall - main.ms(now))
             .addAction(0, tr("Пауза", "Pause"), action(ctx, SignalReceiver.PAUSE, 2)).build()
     }
 
-    fun syncOngoing(ctx: Context, s: GameState) {
+    fun syncOngoing(ctx: Context) {
         if (MusicService.running) { MusicService.refresh(); return }
         val nm = NotificationManagerCompat.from(ctx)
-        val n = ongoing(ctx, s)
+        val n = ongoing(ctx)
         if (n == null) nm.cancel(ONGOING_ID)
         else if (allowed(ctx)) runCatching { nm.notify(ONGOING_ID, n) }
     }
 
     fun signal(ctx: Context, sig: Signal, s: GameState) {
         if (!allowed(ctx)) return
-        val prefs = (ctx.applicationContext as PumpkyApp).prefs
+        val app = ctx.applicationContext as PumpkyApp
+        val prefs = app.prefs
+        val where = if (app.game.world.glades.size > 1 && sig != Signal.ALARM) app.game.gladeName(s) + ". " else ""
         val silent = prefs.muted && !prefs.signalsIgnoreMute
         val (channel, title, text) = when (sig) {
-            Signal.GOAL -> Triple(CH_GOAL, tr("🦉 Цель достигнута!", "🦉 Goal reached!"), tr("Сова подала знак: ${s.goalReached} мин позади.", "The owl calls: ${s.goalReached} min done."))
+            Signal.GOAL -> Triple(CH_GOAL, tr("🦉 Цель достигнута!", "🦉 Goal reached!"), tr("Сова подала знак: ${goalSpan(s.goalReached, s.goalByWork)} позади.", "The owl calls: ${goalSpan(s.goalReached, s.goalByWork)} done."))
             Signal.ALARM -> Triple(CH_ALARM, tr("⏱️ Таймер закончился", "⏱️ Time is up"), tr("Нажми, чтобы вернуться в лес", "Tap to return to the forest"))
             Signal.BREAK_START -> Triple(CH_BREAK, tr("🍅 Помидор готов!", "🍅 Pomodoro done!"), tr("Время перерыва: ${prefs.pomoBreak} мин.", "Time for a break: ${prefs.pomoBreak} min."))
             else -> Triple(CH_BREAK, tr("☕ Перерыв окончен", "☕ Break is over"), tr("Возвращаемся к тыквам?", "Back to the pumpkins?"))
         }
         val b = NotificationCompat.Builder(ctx, if (silent) CH_SILENT else channel)
             .setSmallIcon(R.drawable.ic_notify).setColor(0xFFFF9F43.toInt())
-            .setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(openApp(ctx))
+            .setContentTitle(title).setContentText(where + text).setAutoCancel(true).setContentIntent(openApp(ctx))
             .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_ALARM)
-        if (sig == Signal.BREAK_END && s.resumeIds.isNotEmpty()) b.addAction(0, tr("Продолжить", "Continue"), action(ctx, SignalReceiver.RESUME, 3))
+        if (sig == Signal.BREAK_END && s.resumeIds.isNotEmpty()) b.addAction(0, tr("Продолжить", "Continue"), action(ctx, SignalReceiver.RESUME, 3, s.id))
         val n = b.build()
         // будильник звонит, пока не посмотришь (но не дольше минуты)
         if (sig == Signal.ALARM && !silent) { n.flags = n.flags or Notification.FLAG_INSISTENT }
-        runCatching { NotificationManagerCompat.from(ctx).notify(SIGNAL_ID + sig.ordinal, n) }
+        runCatching { NotificationManagerCompat.from(ctx).notify(if (sig == Signal.ALARM) null else "glade${s.id}", SIGNAL_ID + sig.ordinal, n) }
         if (sig == Signal.ALARM && !silent) quietLater(ctx)
     }
 
@@ -166,8 +175,8 @@ object Notifier {
     }
 
     fun clearSignals(ctx: Context) {
-        val nm = NotificationManagerCompat.from(ctx)
-        Signal.entries.forEach { nm.cancel(SIGNAL_ID + it.ordinal) }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id >= SIGNAL_ID }.forEach { nm.cancel(it.tag, it.id) }
     }
 }
 
@@ -176,13 +185,14 @@ class SignalReceiver : BroadcastReceiver() {
         val app = ctx.applicationContext as PumpkyApp
         when (intent.action) {
             TICK -> { app.game.tick(); app.game.changed() }
-            PAUSE -> app.game.pauseAll()
-            RESUME -> { app.game.resumeAfterBreak(); Notifier.clearSignals(ctx) }
+            PAUSE -> app.game.pauseEverywhere()
+            RESUME -> { app.game.resumeAfterBreak(intent.getIntExtra(GLADE, 0).takeIf { app.game.world.has(it) } ?: app.game.world.current); Notifier.clearSignals(ctx) }
             QUIET -> Notifier.quietAlarm(ctx)
         }
     }
 
     companion object {
+        const val GLADE = "glade"
         const val TICK = "com.vladislavvest.pumpky.TICK"
         const val PAUSE = "com.vladislavvest.pumpky.PAUSE"
         const val RESUME = "com.vladislavvest.pumpky.RESUME"

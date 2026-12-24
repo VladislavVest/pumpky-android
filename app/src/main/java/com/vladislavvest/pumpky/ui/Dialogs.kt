@@ -1,6 +1,16 @@
 package com.vladislavvest.pumpky.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,7 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.data.GameLogic
+import com.vladislavvest.pumpky.data.GameState
 import com.vladislavvest.pumpky.data.Pumpkin
+import com.vladislavvest.pumpky.data.World
+import com.vladislavvest.pumpky.goalSpan
+import com.vladislavvest.pumpky.hours
 import com.vladislavvest.pumpky.tr
 import com.vladislavvest.pumpky.update.Updater
 
@@ -80,26 +94,110 @@ fun EditDialog(p: Pumpkin, onClose: () -> Unit) {
 fun GoalDialog(onClose: () -> Unit) {
     val game = PumpkyApp.instance.game
     val s = game.state
-    var min by remember { mutableIntStateOf(if (s.goalMin > 0) s.goalMin else 60) }
+    var long by remember { mutableStateOf(s.goalByWork) }
+    var min by remember { mutableIntStateOf(if (s.goalMin > 0 && !s.goalByWork) s.goalMin else 60) }
+    var hrs by remember { mutableIntStateOf(if (s.goalByWork) (s.goalMin / 60).coerceAtLeast(1) else 20) }
     ForestDialog(onClose) {
         DialogTitle(tr("Цель 🔥", "Goal 🔥"))
-        DialogText(tr("Сколько минут хочешь поработать? Когда время выйдет, позовёт сова, даже если экран погас.", "How many minutes do you want to work? The owl will call when time is up, even with the screen off."))
         if (s.goalMin > 0) {
-            Text(GameLogic.short(s.goalMs(game.now)) + " / ${s.goalMin} " + tr("мин", "min"), style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"))
+            Text(
+                if (s.goalByWork) hours((s.goalMs(game.now) / 60_000).toInt()) + " / " + goalSpan(s.goalMin, true)
+                else GameLogic.short(s.goalMs(game.now)) + " / " + goalSpan(s.goalMin, false),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GhostButton(if (s.goalSince != null) tr("❚❚ Пауза", "❚❚ Pause") else tr("▶ Дальше", "▶ Resume"), Modifier.weight(1f)) { game.toggleGoalPause() }
                 GhostButton(tr("Без цели", "No goal"), Modifier.weight(1f)) { game.setGoal(0); onClose() }
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(tr("На сейчас", "For now"), !long, Modifier.weight(1f)) { long = false }
+            Chip(tr("Надолго", "Long-term"), long, Modifier.weight(1f)) { long = true }
+        }
+        DialogText(
+            if (long) tr("Например, 40 часов за месяц. Считается только время, когда тыква в работе. Новая сессия такую цель не сбросит.", "For example, 40 hours a month. Only time with a pumpkin at work counts. A new session won't reset it.")
+            else tr("Сколько минут хочешь поработать? Когда время выйдет, позовёт сова, даже если экран погас.", "How many minutes do you want to work? The owl will call when time is up, even with the screen off.")
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(15, 30, 60, 90, 120).forEach { m -> Chip("$m", min == m) { min = m } }
+            if (long) listOf(5, 10, 20, 40, 80).forEach { h -> Chip("$h", hrs == h) { hrs = h } }
+            else listOf(15, 30, 60, 90, 120).forEach { m -> Chip("$m", min == m) { min = m } }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundButton("−", enabled = min > 5) { min = (min - 5).coerceAtLeast(5) }
-            Text("$min " + tr("мин", "min"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Pal.Gold, textAlign = TextAlign.Center)
-            RoundButton("+", enabled = min < 600) { min = (min + 5).coerceAtMost(600) }
+            RoundButton("−", enabled = if (long) hrs > 1 else min > 5) { if (long) hrs-- else min = (min - 5).coerceAtLeast(5) }
+            Text(if (long) goalSpan(hrs * 60, true) else goalSpan(min, false), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Pal.Gold, textAlign = TextAlign.Center)
+            RoundButton("+", enabled = if (long) hrs < 500 else min < 600) { if (long) hrs++ else min = (min + 5).coerceAtMost(600) }
         }
-        TwoButtons(tr("Закрыть", "Close"), onClose, if (s.goalMin > 0) tr("Начать заново", "Start over") else tr("Поставить цель", "Set goal"), { game.setGoal(min); onClose() })
+        TwoButtons(tr("Закрыть", "Close"), onClose, if (s.goalMin > 0) tr("Начать заново", "Start over") else tr("Поставить цель", "Set goal"), { if (long) game.setGoal(hrs * 60, byWork = true) else game.setGoal(min); onClose() })
+    }
+}
+
+/** Все поляны: перейти, переименовать, убрать, завести новую. */
+@Composable
+fun GladesDialog(onClose: () -> Unit) {
+    val app = PumpkyApp.instance
+    val game = app.game
+    val w = game.world
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    ForestDialog(onClose) {
+        DialogTitle(tr("Поляны", "Gardens"))
+        DialogText(tr("У каждой свои тыквы и своя цель. Таймеры идут на всех сразу.", "Each has its own pumpkins and goal. Timers run in all of them at once."))
+        w.glades.forEach { g ->
+            val on = g.id == w.current
+            val shape = RoundedCornerShape(14.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape).background(if (on) Color(0x40FF9F43) else Color(0x990F172A)).border(1.dp, if (on) Pal.Amber else Color(0x4094A3B8), shape)
+                    .clickable { app.sfx.open(); game.open(g.id); onClose() }.padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    Text(game.gladeName(g), style = MaterialTheme.typography.titleSmall, color = if (on) Pal.Gold else Pal.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val run = g.pumpkins.count { it.running }
+                    Text(
+                        (if (g.pumpkins.isEmpty()) tr("Пока пусто", "Empty yet") else "🎃 ${g.doneCount}/${g.pumpkins.size}") +
+                            (if (run > 0) tr(" · в работе $run", " · $run running") else "") +
+                            (if (g.goalMin > 0) " · 🔥 " + goalSpan(g.goalMin, g.goalByWork) else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(
+                    "✎", fontSize = 20.sp, color = Pal.Amber,
+                    modifier = Modifier.semantics { contentDescription = tr("Изменить: ", "Edit: ") + game.gladeName(g) }.clickable { app.sfx.click(); editing = g.id }.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+        }
+        if (w.glades.size < World.MAX) PrimaryButton(tr("＋ Новая поляна", "＋ New garden"), Modifier.fillMaxWidth()) { adding = true }
+        GhostButton(tr("Закрыть", "Close"), Modifier.fillMaxWidth(), onClick = onClose)
+    }
+    if (adding) NameDialog(tr("Новая поляна", "New garden"), "", tr("Создать", "Create"), { adding = false }) { game.addGlade(it); app.sfx.open(); onClose() }
+    editing?.let { id ->
+        w.glades.firstOrNull { it.id == id }?.let { g ->
+            NameDialog(tr("Поляна", "Garden"), g.name, tr("Готово", "Done"), { editing = null }, onDelete = if (w.glades.size > 1) ({ editing = null; game.removeGlade(id) }) else null) { game.renameGlade(id, it); editing = null }
+        }
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, start: String, ok: String, onClose: () -> Unit, onDelete: (() -> Unit)? = null, onOk: (String) -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+    var sure by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    ForestDialog(onClose) {
+        DialogTitle(title)
+        OutlinedTextField(
+            text, { if (it.text.length <= 20) text = it }, Modifier.fillMaxWidth().focusRequester(focus),
+            placeholder = { Text(tr("Например: Декабрь", "For example: December"), color = Pal.Muted) },
+            textStyle = MaterialTheme.typography.bodyLarge, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onOk(text.text) }),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Pal.Amber, unfocusedBorderColor = Pal.PanelBorder, cursorColor = Pal.Orange),
+        )
+        PrimaryButton(ok, Modifier.fillMaxWidth()) { onOk(text.text) }
+        if (onDelete != null) GhostButton(
+            if (sure) tr("Удалить вместе с тыквами? Нажми ещё раз", "Delete with its pumpkins? Tap again") else tr("🗑 Удалить поляну", "🗑 Delete garden"),
+            Modifier.fillMaxWidth(), color = Pal.Red,
+        ) { if (sure) onDelete() else sure = true }
     }
 }
 
@@ -172,24 +270,31 @@ fun Fact(name: String, value: String) {
 fun SignalDialogs() {
     val app = PumpkyApp.instance
     val game = app.game
-    val s = game.state
+    val w = game.world
+    val goal = w.glades.firstOrNull { it.goalReached > 0 }
+    val rest = w.glades.firstOrNull { it.breakOver }
+    /** Когда полян несколько, пишем, с какой позвали. */
+    @Composable fun from(g: GameState) { if (w.glades.size > 1) Text(game.gladeName(g), style = MaterialTheme.typography.titleSmall, color = Pal.Amber) }
     when {
-        s.alarmRang -> ForestDialog({ game.dismissAlarm() }) {
+        w.alarmRang -> ForestDialog({ game.dismissAlarm() }) {
             Text("⏱️", fontSize = 40.sp)
             DialogTitle(tr("Время вышло!", "Time is up!"))
             PrimaryButton(tr("Хорошо", "OK"), Modifier.fillMaxWidth()) { game.dismissAlarm() }
         }
-        s.goalReached > 0 -> ForestDialog({ }, dismissable = false) {
+        goal != null -> ForestDialog({ }, dismissable = false) {
+            val span = goalSpan(goal.goalReached, goal.goalByWork)
             Text("🦉🔥", fontSize = 40.sp)
+            from(goal)
             DialogTitle(tr("Цель достигнута!", "Goal reached!"))
-            DialogText(tr("Лесная сова подала знак: ${s.goalReached} мин позади. Идём дальше?", "The forest owl calls: ${s.goalReached} min done. Keep going?"))
-            TwoButtons(tr("Хватит", "Enough"), { app.sfx.stopSignal(); game.pauseAll(); game.setGoal(0) }, tr("Ещё столько же", "Same again"), { app.sfx.stopSignal(); game.goalContinue() })
+            DialogText(tr("Лесная сова подала знак: $span позади. Идём дальше?", "The forest owl calls: $span done. Keep going?"))
+            TwoButtons(tr("Хватит", "Enough"), { app.sfx.stopSignal(); game.pauseAll(goal.id); game.setGoal(0, glade = goal.id); }, tr("Ещё столько же", "Same again"), { app.sfx.stopSignal(); game.goalContinue(goal.id) })
         }
-        s.breakOver -> ForestDialog({ game.endBreak() }) {
+        rest != null -> ForestDialog({ game.endBreak(rest.id) }) {
             Text("☕", fontSize = 40.sp)
+            from(rest)
             DialogTitle(tr("Перерыв окончен", "Break is over"))
             DialogText(tr("Возвращаемся к тыквам?", "Back to the pumpkins?"))
-            TwoButtons(tr("Не сейчас", "Not now"), { game.endBreak() }, tr("Продолжить", "Continue"), { game.resumeAfterBreak() })
+            TwoButtons(tr("Не сейчас", "Not now"), { game.endBreak(rest.id) }, tr("Продолжить", "Continue"), { game.resumeAfterBreak(rest.id) })
         }
     }
 }

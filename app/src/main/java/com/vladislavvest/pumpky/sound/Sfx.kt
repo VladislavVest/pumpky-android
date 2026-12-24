@@ -19,6 +19,7 @@ class Sfx(private val app: PumpkyApp) {
     private val pops = intArrayOf(R.raw.pop1, R.raw.pop2, R.raw.pop3, R.raw.pop4, R.raw.pop5, R.raw.pop6, R.raw.pop7).map { pool.load(app, it, 1) }
     private val winds = intArrayOf(R.raw.wind1, R.raw.wind2).map { pool.load(app, it, 1) }
     private val click = pool.load(app, R.raw.click, 1)
+    private val openId = pool.load(app, R.raw.open, 1)
     private val grow = pool.load(app, R.raw.grow, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
@@ -49,7 +50,10 @@ class Sfx(private val app: PumpkyApp) {
         if (v > 0.001f) pool.play(id, v, v, 1, 0, rate)
     }
 
-    fun click() = play(click, 0.16f, 0.95f + (Math.random() * 0.1).toFloat())
+    fun click() = play(click, 0.13f, 0.96f + (Math.random() * 0.08).toFloat())
+
+    /** Открылся раздел или другая поляна. */
+    fun open() = play(openId, 0.13f)
     fun grow() = play(grow, 0.5f)
     fun purr() = play(purr, 0.7f)
 

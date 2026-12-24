@@ -77,8 +77,8 @@ fun AppRoot(start: String = "main") {
     when (screen) {
         "menu" -> SettingsScreen({ screen = "main" }, { screen = "stats" })
         "stats" -> StatsScreen { screen = "main" }
-        else -> if (app.game.state.pumpkins.isEmpty()) StartScreen({ screen = "menu" }, { screen = "stats" })
-        else GardenScreen({ screen = "menu" }, { screen = "stats" })
+        else -> key(app.game.world.current) { if (app.game.state.pumpkins.isEmpty()) StartScreen({ screen = "menu" }, { screen = "stats" })
+        else GardenScreen({ screen = "menu" }, { screen = "stats" }) }
     }
 }
 
@@ -88,14 +88,17 @@ fun AppRoot(start: String = "main") {
 fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
     val app = PumpkyApp.instance
     var count by rememberSaveable { mutableIntStateOf(6) }
+    var gladesOpen by remember { mutableStateOf(false) }
+    val several = app.game.world.glades.size > 1
     ForestScene(dim = 0f) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(230.dp))
+            GladeTabs { gladesOpen = true }
+            Spacer(Modifier.height(if (several) 186.dp else 230.dp))
             Image(painterResource(R.drawable.logo), null, Modifier.size(92.dp))
-            Text("Pumpky", style = MaterialTheme.typography.displaySmall)
+            Text(if (several) app.game.gladeName(app.game.state) else "Pumpky", style = MaterialTheme.typography.displaySmall.copy(fontSize = if (several) 26.sp else 32.sp), textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             Panel(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
                 Text(
@@ -161,10 +164,12 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     var askNew by remember { mutableStateOf(false) }
     var askReset by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var glades by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
     fun sound() = game.changed()
+    val startGlade = remember { game.world.current }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) own.setBackground(uri) { failed = tr("Эту картинку открыть не вышло. Попробуй другую.", "Couldn't open this picture. Try another one.") }
+        if (uri != null) own.setBackground(uri, { failed = tr("Эту картинку открыть не вышло. Попробуй другую.", "Couldn't open this picture. Try another one.") })
     }
     val pickTrack = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) own.setTrack(uri) { failed = tr("Этот файл не играет. Попробуй mp3, m4a, ogg или flac.", "This file won't play. Try mp3, m4a, ogg or flac.") }
@@ -238,10 +243,10 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 StepRow(tr("🌸 Лепестки", "🌸 Petals"), p.petals, 0..8) { p.petals = it }
                 SliderRow(tr("🌧️ Дождь", "🌧️ Rain"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
             }
-            Section(tr("Фон", "Background")) {
+            Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(tr("Лес", "Forest"), !p.ownBg, Modifier.weight(1f)) { own.showBackground(false) }
-                    if (own.hasBackground) Chip(tr("Свой", "My own"), p.ownBg, Modifier.weight(1f)) { own.showBackground(true) }
+                    Chip(tr("Лес", "Forest"), own.background == null, Modifier.weight(1f)) { own.showBackground(false) }
+                    if (own.hasBackground) Chip(tr("Свой", "My own"), own.background != null, Modifier.weight(1f)) { own.showBackground(true) }
                 }
                 Spacer(Modifier.height(8.dp))
                 GhostButton(
@@ -280,10 +285,11 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             if (!Notifier.allowed(ctx)) LinkRow(tr("🔔 Уведомления выключены", "🔔 Notifications are off"), tr("Без них не услышишь таймер с погашенным экраном. Нажми, чтобы включить", "Without them you won't hear the timer with the screen off. Tap to enable"), Pal.Orange) {
                 runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
-                LinkRow(tr("🎃 Тыквы", "🎃 Pumpkins"), tr("Скины, золотые, комбо, вибрация", "Skins, golden, combo, vibration")) { part = "pumpkins" }
-                LinkRow(tr("🌲 Лес и погода", "🌲 Forest and weather"), tr("Снег, дождь, листики, свой фон, котик", "Snow, rain, leaves, own background, cat")) { part = "forest" }
-                LinkRow(tr("🔊 Звук и музыка", "🔊 Sound and music"), tr("Громкость, свой трек", "Volume, own track")) { part = "sound" }
-                LinkRow(tr("🍅 Помидоро", "🍅 Pomodoro"), tr("Перерывы сами", "Automatic breaks")) { part = "pomodoro" }
+                LinkRow(tr("🏞️ Поляны", "🏞️ Gardens"), tr("Сегодня, месяц, учёба: до 5 штук", "Today, month, study: up to 5")) { glades = true }
+                LinkRow(tr("🎃 Тыквы", "🎃 Pumpkins"), tr("Скины, золотые, комбо, вибрация", "Skins, golden, combo, vibration")) { app.sfx.open(); part = "pumpkins" }
+                LinkRow(tr("🌲 Лес и погода", "🌲 Forest and weather"), tr("Снег, дождь, листики, свой фон, котик", "Snow, rain, leaves, own background, cat")) { app.sfx.open(); part = "forest" }
+                LinkRow(tr("🔊 Звук и музыка", "🔊 Sound and music"), tr("Громкость, свой трек", "Volume, own track")) { app.sfx.open(); part = "sound" }
+                LinkRow(tr("🍅 Помидоро", "🍅 Pomodoro"), tr("Перерывы сами", "Automatic breaks")) { app.sfx.open(); part = "pomodoro" }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("ru" to "Русский", "en" to "English").forEach { (code, name) ->
@@ -295,7 +301,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 if (BuildConfig.SELF_UPDATE) UpdateRow()
                 LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
                 LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
-                LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { part = "about" }
+                LinkRow(tr("🌙 О приложении", "🌙 About"), tr("Как всё устроено, политика, сброс настроек", "How it works, privacy, reset settings")) { app.sfx.open(); part = "about" }
             }
             PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
             Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
@@ -303,6 +309,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     } }
 
     failed?.let { text -> ForestDialog({ failed = null }) { DialogTitle(tr("Не получилось", "Didn't work")); DialogText(text); PrimaryButton(tr("Понятно", "Got it"), Modifier.fillMaxWidth()) { failed = null } } }
+    if (glades) GladesDialog { if (game.world.current != startGlade) onBack(); glades = false }
     if (askNew) Confirm(
         tr("Новая сессия?", "New session?"), tr("Тыквы с этой поляны исчезнут. Статистика останется.", "Pumpkins from this garden will be gone. Stats stay."),
         tr("Начать", "Start"), { askNew = false },
@@ -354,6 +361,7 @@ private fun AboutDialog(onClose: () -> Unit) = ForestDialog(onClose) {
         tr("Тыква = дело", "Pumpkin = task") to tr("Нажми на надпись под тыквой и впиши задачу. Сделал, нажми на тыкву, и она лопнет.", "Tap the label under a pumpkin and type the task. Done? Tap the pumpkin and it pops."),
         tr("Время", "Time") to tr("Кнопка ▶ считает, сколько ушло на дело. Идёт и с погашенным экраном. Поработал 25 минут, внутри тыквы загорится свечка.", "The ▶ button counts time spent. It runs with the screen off too. After 25 minutes a candle lights up inside."),
         tr("Случайно лопнул", "Popped by accident") to tr("Сразу нажми «Вернуть» внизу. Позже можно посадить заново: нажми на лопнутую два раза, время обнулится.", "Tap «Undo» at the bottom right away. Later you can replant: tap a popped one twice, time resets."),
+        tr("Поляны", "Gardens") to tr("Можно завести до 5: на сегодня, на месяц, для учёбы. Нажми на 🎃 вверху слева. Таймеры идут на всех сразу, в статистике одновременное время считается один раз.", "You can have up to 5: for today, a month, study. Tap 🎃 at the top left. Timers run in all of them, and stats count overlapping time once."),
         tr("Порядок", "Order") to tr("Зажми карточку и перетащи. В углу появится корзина: донеси до неё, и тыква удалится.", "Hold a card and drag it. A bin appears in the corner: drop the card there to delete it."),
         tr("🎯 Фокус и 🌲 лес", "🎯 Focus and 🌲 forest") to tr("Фокус притушит всё, кроме тыквы в работе. 🌲 спрячет карточки, останется только лес.", "Focus dims everything but the working pumpkin. 🌲 hides the cards and leaves just the forest."),
         tr("Лес живой", "The forest is alive") to tr("Нажми на луну, и ударит молния. Светлячков можно трогать, котика гладить. А ещё где-то тут пасхалка 👻", "Tap the moon for lightning. You can touch fireflies and pet the cat. And there's an easter egg somewhere 👻"),

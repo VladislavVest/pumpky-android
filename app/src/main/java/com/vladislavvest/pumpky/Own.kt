@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.vladislavvest.pumpky.data.OWN_SCENE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,36 +21,44 @@ import java.io.File
 
 /** Свой фон и свой трек. Выбранный файл копируем к себе, чтобы он не пропал, если его удалят или перенесут. */
 class Own(private val app: PumpkyApp) {
-    private val bgFile = File(app.filesDir, "own_bg.jpg")
+    /** У каждой поляны своя картинка. У первой имя файла с тех времён, когда поляна была одна. */
+    private fun bgFile(glade: Int) = File(app.filesDir, if (glade == 1) "own_bg.jpg" else "own_bg_$glade.jpg")
     val trackFile = File(app.filesDir, "own_track")
 
     val forest: ImageBitmap by lazy { BitmapFactory.decodeResource(app.resources, R.drawable.forest).asImageBitmap() }
 
     /** Картинка вместо леса, null — обычный лес. */
     var background by mutableStateOf<ImageBitmap?>(null); private set
-    var hasBackground by mutableStateOf(bgFile.exists()); private set
+    var hasBackground by mutableStateOf(false); private set
     var hasTrack by mutableStateOf(trackFile.exists()); private set
     var busy by mutableStateOf(false); private set
 
     /** Растёт с каждым новым треком: плеер понимает, что файл сменился. */
     var trackVersion = 0; private set
 
-    init { showBackground(app.prefs.ownBg) }
-
-    fun showBackground(on: Boolean) {
-        app.prefs.ownBg = on && hasBackground
-        if (!app.prefs.ownBg) { background = null; return }
+    /** Показать вид открытой поляны. Прежняя картинка держится, пока новая не готова, чтобы лес не мигал. */
+    fun sync() {
+        val id = app.game.world.current
+        hasBackground = bgFile(id).exists()
+        if (app.game.state.scene != OWN_SCENE || !hasBackground) { background = null; return }
         app.scope.launch {
-            val b = runCatching { BitmapFactory.decodeFile(bgFile.path)?.asImageBitmap() }.getOrNull()
-            withContext(Dispatchers.Main) { if (app.prefs.ownBg) background = b }
+            val b = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(bgFile(id).path)?.asImageBitmap() }.getOrNull() }
+            withContext(Dispatchers.Main) { if (app.game.world.current == id && app.game.state.scene == OWN_SCENE) background = b }
         }
     }
 
-    fun setBackground(uri: Uri, onFail: () -> Unit) = work(onFail, {
+    fun showBackground(on: Boolean) {
+        app.game.setScene(app.game.world.current, if (on && hasBackground) OWN_SCENE else "")
+        sync()
+    }
+
+    /** Поляну убрали: её картинка больше не нужна. */
+    fun forget(glade: Int) { bgFile(glade).delete() }
+
+    fun setBackground(uri: Uri, onFail: () -> Unit, glade: Int = app.game.world.current) = work(onFail, {
         val bmp = decode(uri) ?: error("not an image")
-        save(bgFile) { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out) }
-        bmp.asImageBitmap()
-    }) { bmp -> hasBackground = true; app.prefs.ownBg = true; background = bmp }
+        save(bgFile(glade)) { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+    }) { if (app.game.world.has(glade)) app.game.setScene(glade, OWN_SCENE) else forget(glade); sync() }
 
     fun setTrack(uri: Uri, onFail: () -> Unit) = work(onFail, {
         val tmp = File(app.filesDir, "own_track.new")

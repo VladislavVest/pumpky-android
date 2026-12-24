@@ -25,7 +25,7 @@ class MusicService : Service() {
 
     private fun show() {
         val app = application as PumpkyApp
-        val n = Notifier.ongoing(this, app.game.state)
+        val n = Notifier.ongoing(this)
             ?: NotificationCompat.Builder(this, "work").setSmallIcon(R.drawable.ic_notify).setContentTitle(tr("Pumpky", "Pumpky")).setSilent(true).build()
         runCatching { ServiceCompat.startForeground(this, Notifier.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
     }
@@ -35,7 +35,7 @@ class MusicService : Service() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
         val app = application as PumpkyApp
-        Notifier.syncOngoing(app, app.game.state)
+        Notifier.syncOngoing(app)
     }
 
     override fun onDestroy() {

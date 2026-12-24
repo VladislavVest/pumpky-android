@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -75,6 +77,8 @@ import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.Pumpkin
 import com.vladislavvest.pumpky.data.SKINS
 import com.vladislavvest.pumpky.data.skin
+import com.vladislavvest.pumpky.goalSpan
+import com.vladislavvest.pumpky.hours
 import com.vladislavvest.pumpky.tr
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -96,6 +100,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
 
     var zen by remember { mutableStateOf(false) }
     var goalOpen by remember { mutableStateOf(false) }
+    var gladesOpen by remember { mutableStateOf(false) }
     var alarmOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var summary by remember { mutableStateOf(false) }
@@ -134,7 +139,8 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     ForestScene(dim = if (zen) 0f else 0.18f, onTap = { if (zen) zen = false }) {
         AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                TopBar(onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Нажми на экран, чтобы вернуться", "Just the forest. Tap the screen to return") })
+                GladeTabs { gladesOpen = true }
+                TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Нажми на экран, чтобы вернуться", "Just the forest. Tap the screen to return") })
                 BreakBar()
                 Grid(
                     Modifier.weight(1f), hiding, places, trash, grown, { grown = null },
@@ -189,6 +195,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         }
     }
 
+    if (gladesOpen) GladesDialog { gladesOpen = false }
     if (goalOpen) GoalDialog { goalOpen = false }
     if (alarmOpen) AlarmDialog { alarmOpen = false }
     editing?.let { id -> s.pumpkins.firstOrNull { it.id == id }?.let { EditDialog(it) { editing = null } } }
@@ -245,13 +252,43 @@ private fun TrashCorner(s: TrashState, modifier: Modifier) {
 
 private val Bar = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xB3111727)).border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(16.dp))
 
+/** Поляны в ряд: одно нажатие, и ты на другой. Когда поляна одна, полоски нет. */
 @Composable
-private fun TopBar(onGoal: () -> Unit, onZen: () -> Unit) {
+fun GladeTabs(onMore: () -> Unit) {
+    val app = PumpkyApp.instance
+    val game = app.game
+    val w = game.world
+    if (w.glades.size < 2) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val shape = RoundedCornerShape(12.dp)
+        w.glades.forEach { g ->
+            val on = g.id == w.current
+            Row(
+                Modifier.clip(shape).background(if (on) Color(0xCC5A3A1E) else Color(0xB3111727)).border(1.dp, if (on) Pal.Amber else Color(0x1FFFFFFF), shape)
+                    .clickable { if (!on) { app.sfx.open(); game.open(g.id) } }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (g.anyRunning) Text("● ", style = MaterialTheme.typography.labelSmall, color = Pal.Orange)
+                Text(game.gladeName(g), style = MaterialTheme.typography.labelMedium, color = if (on) Pal.Gold else Pal.Soft, maxLines = 1)
+            }
+        }
+        Text("✎", fontSize = 17.sp, color = Pal.Amber, modifier = Modifier.clip(shape).clickable { app.sfx.click(); onMore() }.semantics { contentDescription = tr("Настроить поляны", "Edit gardens") }.padding(horizontal = 12.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun TopBar(onGlades: () -> Unit, onGoal: () -> Unit, onZen: () -> Unit) {
     val app = PumpkyApp.instance
     val s = app.game.state
     val streak = s.stats.streak(app.game.today())
     Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth().then(Bar).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("🎃 ${s.doneCount}/${s.pumpkins.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp), maxLines = 1)
+        Text(
+            "🎃 ${s.doneCount}/${s.pumpkins.size} ▾", style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { app.sfx.click(); onGlades() }.semantics { contentDescription = tr("Поляны", "Gardens") }.padding(horizontal = 6.dp, vertical = 11.dp),
+        )
         if (streak > 1) Text(tr("📅 $streak дн.", "📅 $streak d"), style = MaterialTheme.typography.labelSmall, color = Pal.Muted, maxLines = 1)
         Spacer(Modifier.weight(1f))
         GoalChip(onGoal)
@@ -290,7 +327,7 @@ private fun GoalChip(onClick: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            if (s.goalMin > 0) (if (paused) "❚❚ " else "🔥 ") + "$min / ${s.goalMin} " + tr("мин", "min")
+            if (s.goalMin > 0) (if (paused) "❚❚ " else "🔥 ") + (if (s.goalByWork) hours(min) + " / " + goalSpan(s.goalMin, true) else "$min / " + goalSpan(s.goalMin, false))
             else if (min > 0) "🔥 $min " + tr("мин", "min") else tr("🔥 Цель", "🔥 Goal"),
             style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFF3C4), maxLines = 1,
         )

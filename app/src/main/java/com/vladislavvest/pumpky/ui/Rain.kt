@@ -162,11 +162,17 @@ class Rain(private val rnd: Random = Random.Default) {
     companion object {
         const val LOOKS = 7
 
+        /** Один дождь на все экраны: переходишь между ними, а капли на месте. */
+        val shared = Rain()
+        private var made: Pair<ImageBitmap, List<ImageBitmap>>? = null
+
         /**
          * Готовые рисунки капель. Настоящая капля — маленькая линза: в ней виден лес вверх ногами,
          * верхний край тёмный, нижний светится. Рисуем один раз, потом только двигаем.
          */
-        fun looks(scene: ImageBitmap): List<ImageBitmap> {
+        fun looks(scene: ImageBitmap): List<ImageBitmap> = made?.takeIf { it.first === scene }?.second ?: paint(scene).also { made = scene to it }
+
+        private fun paint(scene: ImageBitmap): List<ImageBitmap> {
             val s = 80f
             val c = s / 2
             val src = scene.asAndroidBitmap()

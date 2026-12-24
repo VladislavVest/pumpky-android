@@ -58,11 +58,20 @@ data class Stats(
     fun change(day: Long, f: (Day) -> Day): Stats = copy(days = days + (day to f(days[day] ?: Day())))
 }
 
+const val OWN_SCENE = "own"
+
 @Serializable
 data class GameState(
+    /** Номер и название поляны. */
+    val id: Int = 1,
+    val name: String = "",
+    /** Вид поляны: пусто — ночной лес, [OWN_SCENE] — своя картинка. */
+    val scene: String = "",
     val pumpkins: List<Pumpkin> = emptyList(),
     val summaryShown: Boolean = false,
     val goalMin: Int = 0,
+    /** Долгая цель: считается только время, когда тыква в работе, и переживает новую сессию. */
+    val goalByWork: Boolean = false,
     val goalBaseMs: Long = 0,
     /** null — цель на паузе. */
     val goalSince: Long? = null,
@@ -83,7 +92,11 @@ data class GameState(
     val anyRunning: Boolean get() = pumpkins.any { it.running }
     val doneCount: Int get() = pumpkins.count { it.popped }
     val allPopped: Boolean get() = pumpkins.isNotEmpty() && pumpkins.all { it.popped }
-    fun goalMs(now: Long): Long = goalBaseMs + (goalSince?.let { (now - it).coerceAtLeast(0) } ?: 0)
+    fun goalMs(now: Long): Long = goalBaseMs + when {
+        goalSince == null -> 0
+        goalByWork -> if (anyRunning) (now - at).coerceAtLeast(0) else 0
+        else -> (now - goalSince).coerceAtLeast(0)
+    }
     fun sessionMs(now: Long): Long = pumpkins.sumOf { it.ms(now) }
 }
 
@@ -111,7 +124,10 @@ object GameLogic {
 
     /** Ближайшее событие, о котором надо подать сигнал. */
     fun next(s: GameState, r: Rules): Pair<Long, Signal>? = buildList {
-        if (s.goalMin > 0 && s.goalSince != null) add(s.goalSince + s.goalMin * 60_000L - s.goalBaseMs to Signal.GOAL)
+        if (s.goalMin > 0 && s.goalSince != null) {
+            if (!s.goalByWork) add(s.goalSince + s.goalMin * 60_000L - s.goalBaseMs to Signal.GOAL)
+            else if (s.anyRunning) add(s.at + (s.goalMin * 60_000L - s.goalBaseMs).coerceAtLeast(0) to Signal.GOAL)
+        }
         s.alarmAt?.let { add(it to Signal.ALARM) }
         s.breakUntil?.let { add(it to Signal.BREAK_END) }
         if (r.pomodoro && s.breakUntil == null && s.anyRunning) add(s.at + (r.workMin * 60_000L - s.pomoMs).coerceAtLeast(0) to Signal.BREAK_START)
@@ -129,31 +145,44 @@ object GameLogic {
             val (t, sig) = next(s, r) ?: break
             if (t > now) break
             s = accrue(s, t, wallOffset, r, zone)
-            s = when (sig) {
-                Signal.GOAL -> s.copy(goalReached = s.goalMin, goalBaseMs = 0, goalSince = null)
-                Signal.ALARM -> s.copy(alarmAt = null, alarmRang = true)
-                Signal.BREAK_START -> {
-                    val ids = s.pumpkins.filter { it.running }.map { it.id }
-                    s.copy(
-                        pumpkins = s.pumpkins.map { pause(it, maxOf(t, s.at)) }, pomoMs = 0,
-                        breakUntil = maxOf(t, s.at) + r.breakMin * 60_000L, breakOver = false, resumeIds = ids,
-                    )
-                }
-                Signal.BREAK_END -> s.copy(breakUntil = null, breakOver = true)
-                Signal.HOUR -> s.copy(stats = s.stats.copy(achieved = s.stats.achieved + "hour_nonstop"))
-            }
+            s = happen(s, t, sig, r)
             out += sig
         }
         return accrue(s, now, wallOffset, r, zone) to out
     }
 
+    /** Что меняется на поляне, когда событие случилось. */
+    fun happen(s: GameState, t: Long, sig: Signal, r: Rules): GameState = when (sig) {
+        Signal.GOAL -> s.copy(goalReached = s.goalMin, goalBaseMs = 0, goalSince = null)
+        Signal.ALARM -> s.copy(alarmAt = null, alarmRang = true)
+        Signal.BREAK_START -> {
+            val ids = s.pumpkins.filter { it.running }.map { it.id }
+            s.copy(
+                pumpkins = s.pumpkins.map { pause(it, maxOf(t, s.at)) }, pomoMs = 0,
+                breakUntil = maxOf(t, s.at) + r.breakMin * 60_000L, breakOver = false, resumeIds = ids,
+            )
+        }
+        Signal.BREAK_END -> s.copy(breakUntil = null, breakOver = true)
+        Signal.HOUR -> s.copy(stats = s.stats.copy(achieved = s.stats.achieved + "hour_nonstop"))
+    }
+
+    /** Прошло [d] мс: своё время поляны, помидоро и долгая цель. */
+    fun own(s: GameState, d: Long, r: Rules): GameState = if (!s.anyRunning) s else s.copy(
+        pomoMs = if (r.pomodoro) s.pomoMs + d else 0,
+        goalBaseMs = if (s.goalByWork && s.goalSince != null) s.goalBaseMs + d else s.goalBaseMs,
+    )
+
     /** Записываем в статистику время, пока хотя бы одна тыква в работе. Полночь делит его между днями. */
     private fun accrue(s: GameState, to: Long, wallOffset: Long, r: Rules, zone: ZoneId): GameState {
         val d = to - s.at
         if (d <= 0) return s
-        if (!s.anyRunning) return s.copy(at = to)
-        var stats = s.stats
-        var from = s.at
+        return own(s, d, r).copy(at = to, stats = if (s.anyRunning) count(s.stats, s.at, to, wallOffset, r, zone) else s.stats)
+    }
+
+    /** Минуты с [start] до [to] в статистику по дням. */
+    fun count(old: Stats, start: Long, to: Long, wallOffset: Long, r: Rules, zone: ZoneId): Stats {
+        var stats = old
+        var from = start
         while (from < to) {
             val date = Instant.ofEpochMilli(from + wallOffset).atZone(zone).toLocalDate()
             val midnight = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - wallOffset
@@ -161,8 +190,8 @@ object GameLogic {
             stats = stats.change(date.toEpochDay()) { it.copy(ms = it.ms + (till - from)) }
             from = till
         }
-        r.track?.let { stats = stats.copy(trackMs = stats.trackMs + (it to (stats.trackMs[it] ?: 0) + d)) }
-        return s.copy(at = to, stats = stats, pomoMs = if (r.pomodoro) s.pomoMs + d else 0)
+        r.track?.let { stats = stats.copy(trackMs = stats.trackMs + (it to (stats.trackMs[it] ?: 0) + (to - start))) }
+        return stats
     }
 
     fun pause(p: Pumpkin, now: Long): Pumpkin = if (p.runSince == null) p else p.copy(baseMs = p.ms(now), runSince = null)
@@ -170,7 +199,7 @@ object GameLogic {
     /** Телефон перезагрузили: часы начались с нуля. Останавливаем всё на последней сохранённой отметке. */
     fun afterReboot(s: GameState, now: Long, boot: Int): GameState = s.copy(
         pumpkins = s.pumpkins.map { pause(it, s.at) },
-        goalBaseMs = s.goalMs(s.at), goalSince = null,
+        goalBaseMs = s.goalMs(s.at), goalSince = if (s.goalByWork && s.goalSince != null) now else null,
         alarmAt = null, breakUntil = null, resumeIds = emptyList(), breakOver = false,
         at = now, boot = boot,
     )
