@@ -206,6 +206,14 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
         return owl.tap(p, home, minR, t, stage) { text, at -> speak(text, at, home::place) { f -> home.place(f) - Offset(0f, home.tall * 1.34f * f.k) } }
     }
     protected fun owlSits(t: Float) = perch != null && owl.sits(t)
+    /** Сову дёрнули за перо. Возвращает, сколько секунд она ворчит. */
+    protected fun tugOwl(t: Float, stage: Stage): Float {
+        val home = perch ?: return 0f
+        stage.sfx.hoot()
+        val secs = speak(Jokes.next(Jokes.Kind.TUG), t + 0.25f, home::place) { f -> home.place(f) - Offset(0f, home.tall * 1.34f * f.k) }
+        owl.startle(t, secs)
+        return secs
+    }
     protected fun callOwl(t: Float, stage: Stage, reading: Boolean = false) = owl.come(t, stage, reading)
     /** Согнали с места: возмущённо улетает. */
     protected fun shooOwl(t: Float, stage: Stage) = owl.leave(t, stage, angry = true)

@@ -38,7 +38,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         val at = Offset(x + sitting.width / 2f, y + sitting.height / 2f)
         val size = sitting.width / 150f
         /** Где он сейчас (середина картинки) и куда летит. Дома [pos] = [at]. */
-        var pos = at; var vel = Offset.Zero; var lift = 0f; var from = at
+        var pos = at; var vel = Offset.Zero; var lift = 0f; var from = at; var zoom = 1f
         var settled = true
     }
 
@@ -109,9 +109,35 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private var kingTill = -100f
     private var decreeAt = -100f
     private var bowAt = -100f
+    private var chorusAt = -100f
+    private var gift: Loot? = null
+
+    // сова в гостях
+    private var owlAt = -100f
+    private var sneakAt = Float.MAX_VALUE
+    private var tugAt = Float.MAX_VALUE
+    private var gossipAt = Float.MAX_VALUE
+    private var sneaker = 1
+    private var hopAt = -100f
 
     // гнездо
     private val nest by lazy { picture(R.drawable.nest) }
+    private val hollow by lazy { picture(R.drawable.nest_empty) }
+    /** Блестяшка вне гнезда: летит вниз, лежит в траве или едет в клюве. */
+    private class Loot(val kind: Int, val at: Float, val land: Offset, val rise: Float) {
+        /** Сколько секунд падает: подпрыгнула вверх и вниз до травы. */
+        val fall = (rise + kotlin.math.sqrt(rise * rise + 2 * GRAVITY * (land.y - NEST.y + 70f))) / GRAVITY
+        var by = -1; var held = false; var since = -1f
+    }
+    private val spilled = mutableListOf<Loot>()
+    private var spiltOf = 0
+    private var spiltAt = -100f
+    private var backAt = -100f
+    private var wiggleAt = -100f
+    /** Палец водят по ветке: последний край и когда менял сторону. */
+    private var edge = 0f
+    private var way = 0
+    private val turns = ArrayList<Float>()
     private val treasures by lazy { picture(R.drawable.nest_items) }
     private var lootAt = -100f
     private var lootTill = -100f
@@ -142,6 +168,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         Trick(tr("Пугало (нажми на него)", "The scarecrow (tap him)")) { t, s -> scarecrow(t, s) },
         Trick(tr("Вороний король (нажми на него)", "The raven king (tap him)")) { t, s -> king(t, s) },
         Trick(tr("Блестяшка из гнезда", "A shiny thing from the nest")) { t, s -> dig(t, s) },
+        Trick(tr("Потрясли ветку, блестяшки сыплются", "Shake the branch, treasures fall")) { t, s -> spill(t, s) },
     )
 
     private fun sunset(t: Float, stage: Stage) {
@@ -204,14 +231,15 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
         if (kingSits(t) && p.y in 1130f..1450f && abs(p.x - KING.x) < max(105f, minR)) { decree(t, stage); return Hit.DONE }
         if ((p - ravens[4].at).getDistance() < max(85f, minR) && !busy(4, t)) { mimic(t, stage); return Hit.DONE }
-        val who = ravens.indexOfFirst { (p - (if (away(t)) it.at else it.pos)).getDistance() < max(it.sitting.width * 0.5f, minR) }
+        val who = ravens.indexOfFirst { (p - (if (away(t)) it.at else it.pos)).getDistance() < max(it.sitting.width * 0.5f * it.zoom, minR) }
         if (who >= 0) {
             // одно нажатие — болтают, три подряд — улетают всей стаей
             val shoo = shoos.hit(t)
             if (away(t)) stage.sfx.caw(0.5f)
             else if (shoo) { scare(t, stage); stage.achieve("ravens_fly") }
-            else if (busy(who, t)) stage.sfx.caw(0.5f)
-            else chat(who, t, stage)
+            else if (!free(who, t)) stage.sfx.caw(0.5f)
+            else if (court(t)) chat(who, t, stage, Jokes.Kind.COURT)
+            else chat(who, t, stage, if (owlSits(t) && Random.nextBoolean()) Jokes.Kind.GOSSIP else Jokes.Kind.TALK)
             return Hit.DONE
         }
         if (strawUp(t) > 0.9f && p.y in 1070f..STRAW.y && abs(p.x - STRAW.x) < max(if (p.y < 1290f) 150f else 100f, minR)) { achoo(t, stage); return Hit.DONE }
@@ -229,6 +257,9 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     private fun scare(t: Float, stage: Stage) {
         ravens.forEach { it.from = it.pos; it.settled = false }
+        // что несли, то уронили
+        spilled.forEach { if (it.held) { it.held = false }; it.by = -1 }; gift?.let { if (it.held) gift = null }
+        sneakAt = Float.MAX_VALUE; tugAt = Float.MAX_VALUE; owlAt = -100f; chorusAt = -100f
         scareAt = t; spinTill = min(spinTill, t); chatNo++; chatTill = t; talkTill = t
         stage.sfx.caw(); stage.sfx.wings()
         stage.after(1_200) { drop(t + 1.2f, stage) }
@@ -239,24 +270,75 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     /** Ворон [i] сейчас не на своей ветке. */
     private fun busy(i: Int, t: Float) = away(t) || t < spinTill || !ravens[i].settled || ravens[i].pos != ravens[i].at
 
+    /** Сидит спокойно и может говорить: дома, рядом с королём или отодвинувшись от совы. */
+    private fun free(i: Int, t: Float) = !away(t) && t > spinTill && ravens[i].settled && spilled.isEmpty()
+
     // ---------- Болтовня ----------
 
-    private fun chat(who: Int, t: Float, stage: Stage) {
-        if (t < chatTill || busy(who, t)) return
-        val lines = Jokes.next(Jokes.Kind.TALK).split(" | ")
+    private fun chat(who: Int, t: Float, stage: Stage, kind: Jokes.Kind = Jokes.Kind.TALK) {
+        if (t < chatTill || !free(who, t)) return
+        converse(Jokes.next(kind).split(" | "), who, MATES[who], t, stage)
+    }
+
+    /** Говорят по очереди. [chatTill] — когда замолчат. */
+    private fun converse(lines: List<String>, who: Int, mate: Int, t: Float, stage: Stage) {
         val no = ++chatNo
-        val pair = intArrayOf(who, MATES[who])
         chatTill = t + lines.sumOf { (Jokes.seconds(it) + PAUSE).toDouble() }.toFloat()
         fun say(k: Int, now: Float) {
             if (no != chatNo || k > lines.lastIndex) return
-            val r = ravens[pair[k % 2]]
-            val secs = speak(lines[k], now, { it.toScreen(r.pos.x, r.pos.y + r.sitting.height / 2f) }) { it.toScreen(r.pos.x, r.pos.y - r.sitting.height / 2f - 26f) }
-            talker = pair[k % 2]; talkAt = now; talkTill = now + min(secs * 0.6f, 2.4f)
+            val i = if (k % 2 == 0) who else mate
+            val secs = voice(i, lines[k], now)
             stage.sfx.caw(0.35f)
             stage.after(((secs + PAUSE) * 1000).toLong()) { say(k + 1, now + secs + PAUSE) }
         }
         say(0, t)
     }
+
+    private fun voice(i: Int, text: String, t: Float): Float {
+        val r = ravens[i]
+        val secs = speak(text, t, if (i < 2 && owlSits(t)) null else { f -> f.toScreen(r.pos.x, r.pos.y + r.sitting.height / 2f * r.zoom) }) { f ->
+            val c = f.toScreen(r.pos.x, r.pos.y - r.sitting.height / 2f * r.zoom - 26f)
+            // шепчутся о сове, но голову ей облачком не закрывают: левый говорит над ней, верхний сбоку от себя
+            if (i < 2 && owlSits(t)) Offset(c.x + (if (i == 1) 150f * f.k else 0f), min(c.y, perch.place(f).y - perch.tall * 1.34f * f.k)) else c
+        }
+        talker = i; talkAt = t; talkTill = t + min(secs * 0.6f, 2.4f)
+        return secs
+    }
+
+    private fun hush(t: Float) { chatNo++; chatTill = t; talkTill = t }
+
+    // ---------- Сова в гостях ----------
+
+    /** Вороны сами: отодвинулись, шепчутся, один подкрался и дёрнул за перо, все отскочили. И снова, пока она сидит. */
+    private fun visit(t: Float, stage: Stage) {
+        if (!owlSits(t) || court(t) || away(t) || t < spinTill || spilled.isNotEmpty()) {
+            if (owlAt > 0f) { owlAt = -100f; sneakAt = Float.MAX_VALUE; tugAt = Float.MAX_VALUE; gossipAt = Float.MAX_VALUE }
+            return
+        }
+        if (owlAt < 0f) { owlAt = t; hopAt = t + 0.25f; gossipAt = t + 1.9f; stage.sfx.caw(0.7f); stage.sfx.wings(); return }
+        if (t > gossipAt) {
+            if (!free(0, t) || !free(1, t) || t < chatTill) return
+            gossipAt = Float.MAX_VALUE
+            val first = Random.nextInt(2)
+            converse(Jokes.next(Jokes.Kind.GOSSIP).split(" | "), first, 1 - first, t, stage)
+            if (tugAt == Float.MAX_VALUE) { sneakAt = chatTill + 0.5f; tugAt = sneakAt + 2.6f }
+        }
+        if (t > tugAt) {
+            // не долетел: в другой раз
+            if (ravens[sneaker].settled) {
+                stage.bump("tug"); stage.sfx.rustle()
+                val secs = tugOwl(t + 0.1f, stage)
+                hopAt = t + 0.35f
+                stage.after(350) { stage.sfx.wings(); stage.sfx.caw(0.9f) }
+                chatTill = t + secs + 0.4f
+                gossipAt = t + secs + 0.8f
+                stage.after(((secs + 1f) * 1000).toLong()) { if (owlAt > 0f) { sneakAt = max(sneakAt, t + secs + 18f); tugAt = sneakAt + 2.6f } }
+            }
+            sneaker = 1 - sneaker; sneakAt = t + 22f; tugAt = sneakAt + 2.6f
+        }
+    }
+
+    private fun sneaks(i: Int, t: Float) = i == sneaker && t > sneakAt && t < tugAt + 0.1f
 
     // ---------- Перо ----------
 
@@ -282,6 +364,8 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     private fun spin(c: Offset, dir: Float, t: Float, stage: Stage) {
         if (away(t) || t < spinTill) return
+        if (spilled.isNotEmpty()) return
+        stage.bump("spin")
         spinC = Offset(c.x.coerceIn(300f, 620f), c.y.coerceIn(260f, 760f)); spinDir = dir; spinAt = t; spinTill = t + SPIN
         chatNo++; chatTill = t; talkTill = t
         stage.sfx.caw(); stage.sfx.wings()
@@ -300,11 +384,14 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
             spinTill = min(max(spinTill, t + 2.6f), spinAt + 22f)
             return
         }
+        if (shakes(p, t)) { spill(t, stage); trail.clear(); return }
         if (p.y > 1050f || trail.size < 8) return
         var turn = 0f
         for (i in 2..trail.lastIndex) {
             val a = trail[i - 1] - trail[i - 2]; val b = trail[i] - trail[i - 1]
-            turn += atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+            // туда-сюда — это не круг
+            val d = atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+            if (abs(d) > 2.1f) turn = 0f else turn += d
         }
         val wide = trail.maxOf { it.x } - trail.minOf { it.x }
         if (abs(turn) < 5.6f || wide < 70f) return
@@ -386,20 +473,58 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     private fun king(t: Float, stage: Stage) {
         if (t in kingAt..kingTill) return
-        kingAt = t; kingTill = t + 42f; decreeAt = -100f; bowAt = t + GLIDE + 0.5f
+        kingAt = t; kingTill = t + 52f; decreeAt = -100f; bowAt = t + GLIDE + 1.3f; gift = null; hush(t)
+        fun at(s: Float, f: (Float) -> Unit) = stage.after((s * 1000).toLong()) { if (kingAt == t && t + s < kingTill - GLIDE) f(t + s) }
+        // стая: каркнули, слетелись, поклонились по очереди
+        stage.sfx.caw(1f); at(0.35f) { stage.sfx.caw(0.7f) }; at(0.8f) { stage.sfx.caw(0.9f); stage.sfx.wings() }
+        for (i in 0..3) at(GLIDE + 1.5f + i * BOW_STEP) { stage.sfx.rustle() }
+        at(GLIDE + 5.2f) { if (free(0, it) && it > chatTill) converse(Jokes.next(Jokes.Kind.COURT).split(" | "), 0, 1, it, stage) }
+        // подарок из гнезда
+        fun bring(s: Float) {
+            val now = t + s
+            if (kingAt != t || s > 40f || now > kingTill - GLIDE - 6f) return
+            if (now < chatTill || !free(1, now)) { stage.after(1_000) { bring(s + 1f) }; return }
+            gift = Loot(Random.nextInt(kinds), now, GIFT, 0f).also { it.by = 1 }; stage.sfx.wings()
+        }
+        stage.after(((GLIDE + 9f) * 1000).toLong()) { bring(GLIDE + 9f) }
+        // указ и сам объявит
+        at(30f) { if (decreeAt < 0f) proclaim(it, stage) }
+        stage.after(((kingTill - t + 1.6f) * 1000).toLong()) { val now = kingTill + 1.6f; if (kingAt == t && free(0, now) && now > chatTill) converse(Jokes.next(Jokes.Kind.COURT).split(" | "), 0, 1, now, stage) }
         stage.sfx.wings(); stage.after(1_200) { stage.sfx.wings() }
         stage.after(((GLIDE + 0.5f) * 1000).toLong()) { stage.sfx.caw(0.6f) }
-        stage.after(((kingTill - GLIDE - t) * 1000).toLong()) { stage.sfx.wings() }
-    }
+            }
 
     private fun kingSits(t: Float) = t > kingAt + GLIDE && t < kingTill - GLIDE
 
     private fun decree(t: Float, stage: Stage) {
-        if (t - decreeAt in 0f..2.2f) return
-        decreeAt = t; bowAt = t + 0.7f
-        stage.sfx.caw(1f); stage.bump("king")
-        speak(Jokes.next(Jokes.Kind.KING), t + 0.25f) { it.toScreen(KING.x, 1122f) }
+        if (t - decreeAt in 0f..2.2f || t < chorusAt + CHORUS) return
+        proclaim(t, stage); stage.bump("king")
         stage.after(800) { stage.sfx.gold(); stage.achieve("raven_king") }
+    }
+
+    /** Указ, а в ответ вся стая хором. */
+    private fun proclaim(t: Float, stage: Stage) {
+        decreeAt = t; hush(t)
+        stage.sfx.caw(1f)
+        val secs = speak(Jokes.next(Jokes.Kind.KING), t + 0.25f) { it.toScreen(KING.x, 1122f) }
+        val reply = t + 0.35f + secs
+        chorusAt = reply; chatTill = reply + CHORUS + 1f; kingTill = max(kingTill, reply + CHORUS + 4f + GLIDE)
+        stage.after(((reply - t) * 1000).toLong()) {
+            if (chorusAt != reply) return@after
+            speak(CHEERS.random().let { c -> tr(c.first, c.second) }, reply) { it.toScreen(KING.x, 1122f) }
+            bowAt = reply + CHORUS * 0.7f
+            for (i in 0..5) stage.after(i * 230L) { stage.sfx.caw(0.55f + 0.1f * (i % 4)) }
+        }
+    }
+
+    private fun court(t: Float) = t > kingAt + 0.4f && t < kingTill - GLIDE
+
+    /** Где король сейчас в полёте: точка под лапами. 0 — сидит, 1 — скрылся. */
+    private fun kingFlight(t: Float): Pair<Offset, Float> {
+        val into = (t - kingAt) / GLIDE; val out = (t - kingTill + GLIDE) / GLIDE
+        val u = if (into < 1f) (1f - into) * (1f - into) else if (out > 0f) out * out else 0f
+        val far = if (into < 1f) Offset(1130f, 420f) else Offset(-240f, 260f)
+        return Offset(KING.x + (far.x - KING.x) * u, KING.y + 14f + (far.y - KING.y) * u - 40f * sin(min(1f, u) * PI.toFloat())) to u
     }
 
     private fun DrawScope.king(f: Fit, t: Float) {
@@ -407,10 +532,9 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         val into = (t - kingAt) / GLIDE; val out = (t - kingTill + GLIDE) / GLIDE
         if (into < 1f || out > 0f) {
             // планирует из-за края и так же уходит
-            val u = if (into < 1f) (1f - into) * (1f - into) else out * out
-            val far = if (into < 1f) Offset(1130f, 420f) else Offset(-240f, 260f)
+            val (at, u) = kingFlight(t)
             val beat = sin(t * 9f)
-            sprite(kingCaw, f, KING.x + (far.x - KING.x) * u, KING.y + 14f + (far.y - KING.y) * u - 40f * sin(min(1f, u) * PI.toFloat()), KING_W * 1.41f * (1f + 0.05f * beat), flip = true, turn = 8f * u * beat, tint = DUSK, high = 1f - 0.07f * beat)
+            sprite(kingCaw, f, at.x, at.y, KING_W * 1.41f * (1f + 0.05f * beat), flip = true, turn = 8f * u * beat, tint = DUSK, high = 1f - 0.07f * beat)
             return
         }
         val foot = f.toScreen(KING.x, KING.y)
@@ -425,15 +549,92 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     // ---------- Гнездо ----------
 
     private fun dig(t: Float, stage: Stage) {
-        if (t < lootTill) return
+        if (t < lootTill || spilled.isNotEmpty() || gift?.let { !it.held && it.since < 0f } == true) return
         val joke = Jokes.next(Jokes.Kind.NEST)
-        val help = !busy(1, t)
+        val help = !busy(1, t) && !court(t)
         val wait = if (help) { fetchTill = t + 9f; chatNo++; chatTill = t; talkTill = t; stage.sfx.wings(); 1.35f } else 0.15f
         loot = itemOf(joke); lootAt = t + wait
         lootTill = lootAt + 0.3f + speak(joke, lootAt + 0.3f, { it.toScreen(NEST.x, NEST.y + 14f) }) { it.toScreen(NEST.x, NEST.y - 218f) }
         if (help) fetchTill = lootTill
         stage.after((wait * 1000).toLong()) { stage.sfx.rustle(); stage.sfx.light(); stage.bump("nest") }
     }
+
+    private val kinds get() = treasures.width / 150
+
+    /** Палец ходит по ветке у гнезда туда-сюда. */
+    private fun shakes(p: Offset, t: Float): Boolean {
+        if (p.x !in 330f..760f || p.y !in 230f..500f) { way = 0; turns.clear(); return false }
+        val d = p.x - edge
+        if (way == 0) { edge = p.x; way = 1; return false }
+        if (d * way > 0) edge = p.x else if (abs(d) > 34f) { way = -way; edge = p.x; turns += t; wiggleAt = t }
+        turns.removeAll { t - it > 1.8f }
+        return turns.size >= 4
+    }
+
+    private fun spill(t: Float, stage: Stage) {
+        if (spilled.isNotEmpty() || away(t) || t < spinTill || t < lootTill) return
+        turns.clear(); way = 0; hush(t); hopAt = t + 0.2f
+        val n = SPREAD.size
+        val all = (0 until kinds).shuffled(); val first = Random.nextInt(2)
+        for (i in 0 until n) spilled += Loot(all[i % all.size], t + 0.09f * i, Offset(SPREAD[i].x + Random.nextInt(-14, 15), SPREAD[i].y), 260f + 190f * Random.nextFloat())
+        spiltOf = n; spiltAt = t; wiggleAt = t
+        stage.sfx.rustle(); stage.sfx.creak(); stage.bump("spill")
+        // каждая звенит по-своему, когда падает на землю
+        spilled.forEachIndexed { i, l -> stage.after(((l.at + l.fall - t) * 1000).toLong()) { stage.sfx.note(CHIME[(i * 3 + first) % CHIME.size]) } }
+        stage.after(700) { stage.sfx.caw(0.9f) }; stage.after(1_900) { stage.sfx.wings(); stage.sfx.caw(0.6f) }
+    }
+
+    private fun lootPlace(l: Loot, t: Float): Offset {
+        val s = t - l.at
+        if (s < 0f) return Offset(NEST.x, NEST.y - 70f)
+        if (s < l.fall) return Offset(NEST.x + (l.land.x - NEST.x) * s / l.fall, NEST.y - 70f - l.rise * s + GRAVITY / 2 * s * s)
+        val b = (s - l.fall) / 0.42f
+        return l.land - Offset(0f, if (b < 1f) 30f * sin(b * PI.toFloat()) else 0f)
+    }
+
+    /** Кому что нести. Зовётся каждый кадр. */
+    private fun work(t: Float, stage: Stage) {
+        val g = gift
+        if (g != null && g.by >= 0 && !away(t)) step(g, 1, t, stage) { g.by = -1; bowAt = t - BOW_STEP; stage.sfx.light(); stage.sfx.note(12) }
+        if (spilled.isEmpty()) return
+        if (away(t)) return
+        if (t > spiltAt + 2.4f) for (i in ravens.indices) if (spilled.none { it.by == i }) spilled.filter { it.by < 0 && t > it.at + it.fall + 0.3f }.minByOrNull { (it.land - ravens[i].pos).getDistance() }?.by = i
+        for (l in spilled.toList()) if (l.by >= 0) step(l, l.by, t, stage) { spilled -= l; stage.sfx.light(); stage.sfx.note(CHIME[(spiltOf - spilled.size) % CHIME.size]) }
+        if (spilled.isEmpty()) {
+            backAt = t
+            stage.after(2_600) { val now = t + 2.6f; if (backAt == t && free(0, now) && now > chatTill && !court(now)) converse(Jokes.next(Jokes.Kind.SPILL).split(" | "), 0, 1, now, stage) }
+        }
+    }
+
+    /** Ворон [i] долетел: поклюёт и возьмёт, а в конце пути отдаст. */
+    private fun step(l: Loot, i: Int, t: Float, stage: Stage, done: () -> Unit) {
+        if (!ravens[i].settled || (ravens[i].pos - goal(i, t)).getDistance() > 2f) { l.since = -1f; return }
+        if (l.since < 0f) { l.since = t; return }
+        if (t - l.since < 0.4f) return
+        l.since = -1f
+        if (l.held) { l.held = false; done() } else { l.held = true; stage.sfx.rustle() }
+    }
+
+    private fun DrawScope.shiny(kind: Int, c: Offset, d: Float, turn: Float, alpha: Float = 1f) =
+        rotate(turn, c) { drawImage(treasures, IntOffset(kind * 150, 0), IntSize(150, 150), IntOffset((c.x - d / 2).toInt(), (c.y - d / 2).toInt()), IntSize(d.toInt(), d.toInt()), alpha = alpha) }
+
+    private fun DrawScope.loose(f: Fit, t: Float) {
+        for (l in spilled) if (!l.held && t >= l.at) {
+            val s = t - l.at; val p = lootPlace(l, t); val c = f.toScreen(p.x, p.y)
+            shiny(l.kind, c, 66f * f.k, if (s < l.fall) s * 420f else l.fall * 420f)
+            if (s > l.fall) sparkle(c + Offset(12f * f.k, -14f * f.k), f, (t * 0.7f + l.land.x * 0.01f) % 1f)
+        }
+        // подарок лежит у ног короля, пока он не улетел
+        gift?.let { if (it.by < 0 && t < kingTill - GLIDE + 0.5f) { val c = f.toScreen(GIFT.x, GIFT.y); shiny(it.kind, c, 72f * f.k, 12f); sparkle(c + Offset(14f * f.k, -16f * f.k), f, (t * 0.6f) % 1f) } }
+    }
+
+    private fun DrawScope.sparkle(c: Offset, f: Fit, g: Float) {
+        if (g > 0.3f) return
+        val a = sin(g / 0.3f * PI.toFloat()); val l = 13f * f.k * a
+        for (v in listOf(Offset(l, 0f), Offset(0f, l))) drawLine(Color(0xFFFFF2C4).copy(alpha = 0.85f * a), c - v, c + v, 1.6f * f.k, StrokeCap.Round)
+    }
+
+    private fun carried(i: Int): Loot? = spilled.firstOrNull { it.by == i && it.held } ?: gift?.takeIf { it.by == i && it.held }
 
     private fun DrawScope.nest(f: Fit, t: Float) {
         val s = t - lootAt
@@ -445,25 +646,53 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
             val d = 78f * f.k * (0.6f + 0.4f * up)
             rotate(9f * sin(t * 2.6f), c) { drawImage(treasures, IntOffset(loot * 150, 0), IntSize(150, 150), IntOffset((c.x - d / 2).toInt(), (c.y - d / 2).toInt()), IntSize(d.toInt(), d.toInt())) }
         }
-        sprite(nest, f, NEST.x, NEST.y, 150f, turn = if (s in 0f..0.6f) 4f * sin(s * 30f) * (1f - s / 0.6f) else 0f, tint = DUSK)
+        val w = t - wiggleAt
+        val turn = (if (s in 0f..0.6f) 4f * sin(s * 30f) * (1f - s / 0.6f) else 0f) + (if (w in 0f..0.9f) 8f * sin(w * 26f) * (1f - w / 0.9f) else 0f)
+        // высыпалось: пустое, и снова полнится с каждой принесённой
+        val full = if (spilled.isEmpty()) smooth((t - backAt) / 0.5f + if (backAt < 0f) 1f else 0.4f) else if (t < spiltAt + 0.6f) 1f - smooth((t - spiltAt) / 0.6f) else 0.4f * (1f - spilled.size / spiltOf.toFloat())
+        if (full < 1f) sprite(hollow, f, NEST.x, NEST.y, 150f, turn = turn, tint = DUSK)
+        sprite(nest, f, NEST.x, NEST.y, 150f, turn = turn, alpha = full, tint = DUSK)
         // блестит, чтобы захотелось нажать
-        val g = (t * 0.45f) % 1f
-        if (g < 0.22f) {
-            val c = f.toScreen(NEST.x - 34f, NEST.y - 92f); val a = sin(g / 0.22f * PI.toFloat()); val l = 13f * f.k * a
-            for (v in listOf(Offset(l, 0f), Offset(0f, l))) drawLine(Color(0xFFFFF2C4).copy(alpha = 0.85f * a), c - v, c + v, 1.6f * f.k, StrokeCap.Round)
-        }
+        if (full == 1f) sparkle(f.toScreen(NEST.x - 34f, NEST.y - 92f), f, (t * 0.45f) % 1f)
     }
 
     // ---------- Кто где сидит ----------
 
-    /** Куда ворону [i] сейчас надо. */
+    /** Рядом с королём: точка под лапами, номер ворона. Последний и так сидит рядом, на своём камне. */
+    private fun seat(i: Int) = COURT[i]
+
+    private fun job(i: Int): Loot? = spilled.firstOrNull { it.by == i } ?: gift?.takeIf { it.by == i }
+
+    /** Во сколько раз ворон крупнее, чем дома: внизу картинки он ближе к нам. */
+    private fun size(i: Int, t: Float): Float {
+        val r = ravens[i]
+        val l = job(i)
+        return when {
+            t < spinTill -> 1f
+            l != null && !l.held && l !== gift -> BIG[i] * (0.75f + 0.25f * ((l.land.y - 1150f) / 350f).coerceIn(0f, 1f))
+            l != null && l === gift && l.held -> BIG[i]
+            l != null -> if (i == 4) 0.55f else 1f
+            court(t) && i < 4 -> BIG[i]
+            else -> if (r.settled && goal(i, t) != r.at && i == 4) 0.6f else 1f
+        }
+    }
+
+    /** Куда ворону [i] сейчас надо: середина картинки. */
     private fun goal(i: Int, t: Float): Offset {
         val r = ravens[i]
         val half = r.sitting.height / 2f
+        val l = job(i)
+        fun rim(side: Float) = Offset(NEST.x + side * 80f, NEST.y - 66f - half * (if (i == 4) 0.55f else 1f))
         return when {
             t < spinTill -> orbit(spinDir * (t - spinAt) * 2.1f + i * 1.2566f, 1f + 0.12f * sin(i * 2f))
+            l != null && l === gift -> if (l.held) Offset(GIFT.x + 46f, GIFT.y + 14f - half * BIG[i]) else rim(-1f)
+            l != null -> if (l.held) rim(if (i % 2 == 0) 1f else -1f) - Offset(0f, 16f * (i / 2)) else Offset(l.land.x + (if (i == 2 || i == 4) 44f else -44f), l.land.y + 10f - half * size(i, t))
+            // проводы: летят следом
+            t in kingTill - GLIDE..kingTill - 0.5f && i < 4 -> kingFlight(t).first + Offset(90f + 60f * i, -170f + 50f * (i % 2) - 20f * i)
+            court(t) && i < 4 -> Offset(seat(i).x, seat(i).y - half * BIG[i])
             i == 1 && t < fetchTill -> Offset(NEST.x - 78f, NEST.y - 74f - half + 8f)
             (i == 0 || i == 3) && onArms(t) -> { val side = if (i == 0) 1f else -1f; Offset(STRAW.x + side * 118f, 1216f - half + 6f - side * 2.7f * sin(t * 1.1f)) }
+            owlAt > 0f && i < 2 -> if (sneaks(i, t)) { val near = smooth((t - sneakAt - 1.1f) / 0.9f); if (i == 1) Offset(424f - 14f * near, 418f - half) else Offset(222f + 14f * near, 390f - half) } else r.at + ASIDE[i]
             else -> r.at
         }
     }
@@ -472,10 +701,11 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         val r = ravens[i]; val to = goal(i, t)
         val left = to - r.pos; val far = left.getDistance()
         val spinning = t < spinTill
+        r.zoom += (size(i, t) - r.zoom) * min(1f, dt * 3.5f)
         if (!spinning && far < (if (r.settled) 9f else 4f)) { r.pos = to; r.vel = Offset.Zero; r.lift = 0f; r.settled = true; return }
         r.settled = false
-        val top = if (spinning) 760f else 480f
-        val want = (left * (if (spinning) 4f else 2.4f)).let { v -> v.getDistance().let { if (it > top) v * (top / it) else v } }
+        val top = if (spinning || job(i) != null || t < kingTill && t > kingAt) 720f else 480f
+        val want = (left * (if (spinning) 4f else 2.8f)).let { v -> v.getDistance().let { if (it > top) v * (top / it) else v } }
         r.vel += (want - r.vel) * min(1f, dt * 6f)
         r.pos += r.vel * dt
         r.lift += ((if (spinning) 0f else min(70f, far * 0.22f)) - r.lift) * min(1f, dt * 4f)
@@ -483,32 +713,61 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     private fun DrawScope.raven(i: Int, f: Fit, t: Float) {
         val b = ravens[i]
-        if (!b.settled) {
-            val near = if (t < spinTill) 1f + 0.25f * (b.pos.y - spinC.y) / 105f else 1f
-            bird(f.toScreen(b.pos.x, b.pos.y - b.lift), max(b.size * near, 0.62f) * f.k, t * 14f + i * 2.3f, b.vel.x < 0f, (-b.vel.y * 0.04f).coerceIn(-14f, 14f), 1f)
+        val bag = carried(i)
+        // отскочили от испуга: короткий взмах на месте
+        val hop = (t - hopAt - i * 0.05f) / 0.6f
+        val jump = b.settled && hop in 0f..1f
+        if (!b.settled || jump) {
+            val near = if (t < spinTill) 1f + 0.25f * (b.pos.y - spinC.y) / 105f else b.zoom
+            val up = if (jump) 46f * sin(hop * PI.toFloat()) else b.lift
+            val left = if (jump) b.pos.x < 330f else b.vel.x < 0f
+            val c = f.toScreen(b.pos.x, b.pos.y - up)
+            val k = max(b.size * near, 0.62f)
+            if (bag != null) shiny(bag.kind, c + Offset((if (left) -72f else 72f) * k * f.k, 26f * k * f.k), 58f * f.k, 10f * sin(t * 7f))
+            bird(c, k * f.k, t * (if (jump) 20f else 14f) + i * 2.3f, left, (-b.vel.y * 0.04f).coerceIn(-14f, 14f), 1f)
             return
         }
         // смотрит ли картинка вправо
         val right = i != 2 && i != 4
         val home = b.pos == b.at
-        val owl = home && owlSits(t)
-        val lootFace = i == 1 && !home
-        var flip = false; var turn = 0f; var high = 1f
-        if (owl && i == 1) flip = true
+        val owl = owlAt > 0f
+        val l = job(i)
+        // на кого смотрит
+        val look = when {
+            l != null -> if (l.held) (if (l === gift) KING.x else NEST.x) else l.land.x
+            court(t) -> KING.x
+            i == 1 && t < fetchTill -> NEST.x
+            owl -> perch.at.x
+            else -> null
+        }
+        val flip = look != null && (look > b.pos.x) != right
+        var turn = 0f; var high = 1f; var side = 0f
         val face = if (right != flip) 1f else -1f
-        // косится на сову: вытянет шею, подастся к ней и обратно
-        if (owl) { val q = (t * 0.33f + i * 0.37f) % 1f; if (q < 0.4f) { val a = sin(q / 0.4f * PI.toFloat()); turn += face * 9f * a; high += 0.06f * a } }
+        if (owl && !court(t)) {
+            // косится: тянется к сове и отшатывается
+            val q = (t * 0.3f + i * 0.37f) % 1f
+            if (q < 0.55f) { val a = sin(q / 0.55f * PI.toFloat()); turn += face * 20f * a; high += 0.10f * a }
+            // клюнул за перо
+            val s = t - tugAtFor(i, t)
+            if (sneaks(i, t)) { turn += face * 10f; if (s in -0.45f..0.1f) { val a = sin((s + 0.45f) / 0.55f * PI.toFloat()); turn += face * 22f * a; side = face * 26f * a } }
+        }
         // передразнивает: на каждом «кар» вытягивается
         val m = if (i == 4 && t < mimicAt) ((t - (mimicAt - mimicCount * CAW)) % CAW) / 0.35f else -1f
         if (m in 0f..1f) { val a = sin(m * PI.toFloat()); turn -= face * 7f * a; high += 0.16f * a }
         if (talker == i && t in talkAt..talkTill) { val a = abs(sin((t - talkAt) * 6.5f)); turn -= face * 5f * a; high += 0.09f * a }
-        // король прилетел: два поклона
-        val k = t - bowAt - i * 0.09f
-        if (k in 0f..2f) { val a = abs(sin(k * PI.toFloat())); turn += face * 27f * a; high -= 0.08f * a }
-        if (lootFace && t > lootAt && t < lootAt + 0.5f) turn += face * 30f * sin((t - lootAt) / 0.5f * PI.toFloat())
-        if (home && !flip && turn == 0f && high == 1f) place(b.sitting, f, b.x, b.y)
-        else sprite(b.clean, f, b.pos.x, b.pos.y + b.sitting.height / 2f, b.sitting.width.toFloat(), flip = flip, turn = turn, high = high)
+        // хором в ответ на указ
+        if (t - chorusAt in 0f..CHORUS) { val a = abs(sin((t - chorusAt) * 7f + i * 0.5f)); turn -= face * 12f * a; high += 0.17f * a }
+        // кланяются по очереди, низко
+        val k = (t - bowAt - i * BOW_STEP) / 1.4f
+        if (court(t) && k in 0f..1f) { val a = min(1f, sin(k * PI.toFloat()) * 1.5f); turn += face * 42f * a; high -= 0.10f * a }
+        if (l != null && l.since > 0f || i == 1 && !home && t > lootAt && t < lootAt + 0.5f) { val a = sin(((t - (if (l != null) l.since else lootAt)) / 0.45f).coerceIn(0f, 1f) * PI.toFloat()); turn += face * 32f * a }
+        val at = b.pos + Offset(side, 0f)
+        if (bag != null) { val c = f.toScreen(at.x + face * 48f * b.zoom, at.y - 22f * b.zoom); shiny(bag.kind, c, 56f * f.k, 0f) }
+        if (home && !flip && turn == 0f && high == 1f && abs(b.zoom - 1f) < 0.01f) place(b.sitting, f, b.x, b.y)
+        else sprite(b.clean, f, at.x, at.y + b.sitting.height / 2f * b.zoom, b.sitting.width * b.zoom, flip = flip, turn = turn, high = high)
     }
+
+    private fun tugAtFor(i: Int, t: Float) = if (sneaks(i, t)) tugAt else Float.MAX_VALUE
 
     /** Вместе с пятью кружат и те, кто прилетел из-за леса. */
     private fun DrawScope.carousel(f: Fit, t: Float) {
@@ -587,6 +846,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
         nest(f, t)
         king(f, t)
+        loose(f, t)
         scarecrow(f, t)
         val since = t - scareAt
         if (since !in 0f..BACK) carousel(f, t)
@@ -596,7 +856,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
             when {
                 since !in 0f..BACK || out < 0f || back > HOME -> { if (out >= 0f || since !in 0f..BACK) fly(i, t, dt); raven(i, f, t) }
                 out < OUT -> { val u = out / OUT; path(b, f, u * u * (1.6f - 0.6f * u), t, i, true) }
-                back > 0f -> { b.pos = b.at; b.vel = Offset.Zero; b.lift = 0f; b.settled = true; val u = 1f - back / HOME; path(b, f, u * u, t, i, false) }
+                back > 0f -> { b.pos = b.at; b.vel = Offset.Zero; b.lift = 0f; b.zoom = 1f; b.settled = true; val u = 1f - back / HOME; path(b, f, u * u, t, i, false) }
             }
         }
         // вместе с ними срываются те, кого за ветвями не было видно
@@ -659,6 +919,8 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     override fun DrawScope.front(f: Fit, t: Float, stage: Stage) {
         // гости приходят сами
         val d = (t - frontAt).coerceIn(0f, 0.1f); frontAt = t
+        if (!away(t)) visit(t, stage)
+        work(t, stage)
         if (featherSoon.due(d)) drop(t, stage)
         if (strawSoon.due(d)) scarecrow(t, stage)
         if (kingSoon.due(d)) king(t, stage)
@@ -684,16 +946,13 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     internal class Extra(val x: Float, val y: Float, val size: Float, val delay: Float, val dur: Float, val flap: Float, val side: Int)
 
     companion object {
-        /** Что достали: ложка, ключ, кольцо, монета, носок. Порядок как в nest_items.webp. */
-        fun itemOf(joke: String): Int = joke.lowercase().let { j ->
-            when {
-                "носок" in j || "sock" in j -> 4
-                "кольц" in j || "колеч" in j || Regex("\\bring\\b") in j -> 2
-                "монет" in j || "coin" in j -> 3
-                "ключ" in j || "key" in j -> 1
-                else -> 0
-            }
-        }
+        /** По каким словам в шутке узнаём блестяшку. Номер — место в nest_items.webp, всё остальное — ложка (0). */
+        private val WORDS = listOf(
+            5 to Regex("жемч|\\bpearl"), 6 to Regex("часы|\\bwatch\\b"), 7 to Regex("колокольч|\\bbell\\b"), 8 to Regex("шарик|\\bmarble"), 9 to Regex("монокл|\\bmonocle"),
+            10 to Regex("крышк|\\bcap\\b"), 11 to Regex("напёрст|\\bthimble"), 15 to Regex("тыков|брошк|\\bbrooch|\\bpumpkin"), 14 to Regex("звезд|\\bstar\\b"), 13 to Regex("корон|\\bcrown"), 12 to Regex("пуговиц|\\bbutton"),
+            4 to Regex("носок|\\bsock"), 2 to Regex("кольц|колеч|\\bring\\b"), 3 to Regex("монет|\\bcoin"), 1 to Regex("ключ|\\bkey"),
+        )
+        fun itemOf(joke: String): Int = joke.lowercase().let { j -> WORDS.firstOrNull { it.second in j }?.first ?: 0 }
 
         private const val PAUSE = 0.25f
         private const val FALL = 13f
@@ -702,6 +961,18 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         private const val GLIDE = 2.4f
         private const val STRAW_W = 404f; private const val KING_W = 205f
         private val CENTER = Offset(400f, 490f)
+        private const val GRAVITY = 1500f
+        private const val BOW_STEP = 0.55f; private const val CHORUS = 1.9f
+        /** Места у трона, под лапами: камни и кочки вокруг короля. */
+        private val COURT = arrayOf(Offset(432f, 1500f), Offset(775f, 1478f), Offset(470f, 1372f), Offset(345f, 1150f))
+        private val BIG = floatArrayOf(1.35f, 1.3f, 1.2f, 1.3f, 0.8f)
+        private val GIFT = Offset(668f, 1462f)
+        /** Насколько отодвигаются от совы. */
+        private val ASIDE = arrayOf(Offset(-42f, 4f), Offset(72f, 10f))
+        /** Куда падают блестяшки. */
+        private val SPREAD = listOf(Offset(300f, 1210f), Offset(520f, 1250f), Offset(410f, 1330f), Offset(610f, 1210f), Offset(230f, 1300f), Offset(560f, 1440f), Offset(330f, 1440f), Offset(690f, 1500f), Offset(470f, 1540f), Offset(200f, 1420f), Offset(640f, 1330f), Offset(380f, 1235f), Offset(270f, 1530f), Offset(745f, 1420f))
+        private val CHIME = intArrayOf(12, 16, 19, 24, 14, 21, 17, 23)
+        private val CHEERS = listOf("Кар! Кар! Кар-р-р!" to "Caw! Caw! Caw-w-w!", "Каррр-рош указ!" to "Caw-rrect, Your Majesty!", "Ура-кар! Ура-кар!" to "Hoo-caw! Hoo-caw!", "Слушаемся и каркаем!" to "We hear and we caw!")
         private val STRAW = Offset(290f, 1500f)
         private val KING = Offset(590f, 1424f)
         private val NEST = Offset(548f, 412f)

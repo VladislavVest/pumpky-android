@@ -45,3 +45,73 @@ Horoscope. Cats: the stars advise eating. And again
 Horoscope. Witches: avoid fingers on screens
 Horoscope. Ghosts: you'll finally be noticed. Don't just pass through
 Horoscope. Skeletons: keep a cool head, and keep it on
+Recipes. Fog soup: pour fog, wait, eat with a leaky spoon
+Recipes. Forest tea: tea, forest, no hurry
+Recipes. Hut pie: baked on the move, so expect some shaking
+Recipes. Sunset jam: gather quickly, store with a spark
+Recipes. Porridge won't praise itself. Praise your porridge
+Events. Tonight at the swamp: the frog orchestra. Conducted by a mosquito
+Events. The shadow theatre awaits you. Please don't bring a light
+Events. An evening of silence with the owl. Applaud with your eyes
+Events. The raven king's ball. Dress code: feathers
+Events. Broom racing. Spectators, hold on to your hats
+Personals. Lonely step seeks staircase. Creak included
+Personals. Fog seeks someone who won't get lost
+Personals. Left boot is still waiting for the right one. Swamp, please reply
+Personals. Scarecrow seeks friends. Arms already open
+Personals. Kettle would like to meet a cup. Warm-hearted
+Thanks. The squirrel thanks everyone who didn't find her nuts
+Thanks. The bridge thanks everyone who was polite to the troll
+Thanks. The lantern thanks the night for the job
+Thanks. The hedgehog says thanks for the apple. The apple has no comment
+Thanks. The forest thanks the reader for dropping by
+Correction. Last issue called the moon a cheese. The cheese demands an apology
+Correction. "Forest spirit missing" should read "forest spirit napping"
+Correction. The skeleton is not on a diet. He's always like that
+Correction. The raven did not steal the spoon. He rescued it
+Correction. This correction needs no correction
+Transport. Broom number seven is temporarily on foot
+Transport. Traffic jam on the forest path. Two snails met
+Transport. The hut has switched to winter feet
+Transport. The swamp boat is stuck. The frogs say it's an island
+Transport. The last leaf fall departs in November. Don't be late
+Fashion. This season we're wearing fog. Loose fit
+Fashion. The scarecrow recommends hay. Breathable, rustly, smells great
+Fashion. Black is back, say the ravens. Every year
+Fashion. The skeleton has a new look. Same as before, plus a scarf
+Fashion. Toadstools vote for polka dots. Large ones
+School. The owlets took their silence exam. One hooted with joy
+School. Flying class was moved because of the wind. The wind took offence
+School. The tadpoles moved up a year and grew legs
+School. Homework: look at the stars and write nothing
+School. The ghosts passed through every subject
+Finance. Acorn prices are up. The oak declines to comment
+Finance. The frog invested in water lilies. Staying afloat
+Finance. The treasure was not found again. The treasure is pleased
+Finance. The squirrel forgot where her bank is. It was a hollow
+Health. Yawning is good for you. Did you just yawn? You're welcome
+Health. Doctor Owl prescribes silence. Three times a day
+Health. Pumpkin seeds strengthen the habit of looking for more seeds
+Health. A ghost cures hiccups. One is enough
+Interview. "How have you stood for so long?" Oak: "Habit"
+Interview. "What do you dream of?" Mill: "Lying down"
+Interview. "Why do you howl?" Werewolf: "Who's asking?"
+Interview. "What's under the hood?" Guest: "Cosiness"
+Interview. The cat declined an interview. But she left gracefully
+Riddle. It hangs in the sky and you can't eat it. Answer: the moon
+Riddle. No windows, no doors, full of seeds. The answer is hiding
+Riddle. What has two legs in the morning and two at night? The hut, well done
+Riddle. The answer to the last one: yes
+Nature. The leaves have flown south. They said not to wait up
+Nature. The moss grew a millimetre this year. The whole rock is celebrating
+Nature. A mushroom appeared overnight and acted like it had always been there
+Nature. The fireflies ask you not to switch them off. They'll do it themselves
+Home. Leave the cobweb in the corner, those are curtains
+Home. If the floor creaks, it's just glad to see you
+Home. We petted the stove, now it purrs
+Home. Missing a sock? Check the ravens' nest
+Advert. Silence, wholesale and retail. Ask in a whisper
+Advert. Heated brooms. Winter is near and the handle is cold
+Advert. Echo repairs. Airs, airs, airs
+Advert. Darkness-scented candles. Light one and the scent is gone
+Advert. Scarecrow courses. Learn to stand with confidence

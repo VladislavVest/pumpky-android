@@ -56,6 +56,9 @@ class Owl(res: Resources) {
         stage.sfx.wings(); if (angry) stage.sfx.hoot()
     }
 
+    /** Дёрнули за перо: просыпается и возмущается, но не улетает. */
+    fun startle(t: Float, secs: Float) { if (sits(t)) { wokeAt = t; talkFor = secs; stay = max(stay, t - comeAt + 24f) } }
+
     /** [say] — сказать текст с такой-то секунды, вернёт, сколько его читать. */
     fun tap(p: Offset, perch: Perch, minR: Float, t: Float, stage: Stage, say: (String, Float) -> Float): Boolean {
         if (!here(t) || goAt > 0f || t < comeAt + IN) return false

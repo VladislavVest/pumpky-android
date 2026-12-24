@@ -146,6 +146,31 @@ fun GoalDialog(onClose: () -> Unit) {
     }
 }
 
+/** Рожок: что именно выключить. */
+@Composable
+fun SoundDialog(onClose: () -> Unit) {
+    val app = PumpkyApp.instance
+    val p = app.prefs
+    fun set(music: Boolean, sfx: Boolean) {
+        val woke = music && !p.musicOn
+        p.sound(music, sfx)
+        if (woke) app.music.userTurnedOn()
+        app.game.changed()
+    }
+    ForestDialog(onClose) {
+        DialogTitle(tr("Звук", "Sound"))
+        ToggleRow(tr("🎵 Музыка", "🎵 Music"), p.musicOn) { set(it, p.sfxOn) }
+        ToggleRow(tr("🎃 Звуки леса и кнопок", "🎃 Forest and button sounds"), p.sfxOn) { set(p.musicOn, it) }
+        val on = p.musicOn || p.sfxOn
+        GhostButton(if (on) tr("🔇 Выключить всё", "🔇 Turn everything off") else tr("🔊 Включить всё", "🔊 Turn everything on"), Modifier.fillMaxWidth()) { set(!on, !on) }
+        Text(
+            if (on || p.signalsIgnoreMute) tr("Сигнал таймера и цели прозвучит всё равно.", "Timer and goal signals will still sound.") else tr("Сигналы таймера сейчас тоже молчат. Включить их можно в меню, раздел «Звук и музыка».", "Timer signals are silent now too. Turn them on in the menu, “Sound and music”."),
+            style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+        PrimaryButton(tr("Готово", "Done"), Modifier.fillMaxWidth(), onClick = onClose)
+    }
+}
+
 /** Все поляны: перейти, переименовать, убрать, завести новую. */
 @Composable
 fun GladesDialog(onClose: () -> Unit) {

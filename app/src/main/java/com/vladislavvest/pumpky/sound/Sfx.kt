@@ -19,7 +19,6 @@ class Sfx(private val app: PumpkyApp) {
     private val pops = intArrayOf(R.raw.pop1, R.raw.pop2, R.raw.pop3, R.raw.pop4, R.raw.pop5, R.raw.pop6, R.raw.pop7).map { pool.load(app, it, 1) }
     private val winds = intArrayOf(R.raw.wind1, R.raw.wind2).map { pool.load(app, it, 1) }
     private val click = pool.load(app, R.raw.click, 1)
-    private val openId = pool.load(app, R.raw.open, 1)
     private val creakId = pool.load(app, R.raw.creak, 1)
     private val stompId = pool.load(app, R.raw.stomp, 1)
     private val cawId = pool.load(app, R.raw.caw, 1)
@@ -78,16 +77,16 @@ class Sfx(private val app: PumpkyApp) {
         if (v > 0.001f) pool.play(id, v, v, 1, 0, rate)
     }
 
-    fun click() = play(click, 0.13f, 0.96f + (Math.random() * 0.08).toFloat())
+    fun click() = play(click, 0.32f, 0.95f + (Math.random() * 0.1).toFloat())
 
     /** Открылся раздел или другая поляна. */
-    fun open() = play(openId, 0.13f)
+    fun open() = play(click, 0.32f, 0.8f + (Math.random() * 0.06).toFloat())
     fun grow() = play(grow, 0.5f)
     fun hiss() { play(hissId, 0.5f, 0.95f + (Math.random() * 0.12).toFloat()); vibrate(longArrayOf(0, 45)) }
     fun purr() = play(purr, 0.7f)
 
     /** Избушка: свет, скрип досок, шаг лапой, кто-то в темноте. */
-    fun light() = play(click, 0.16f, 0.7f)
+    fun light() = play(click, 0.3f, 0.68f)
     fun knock() = play(stompId, 0.18f, 1.7f)
     fun creak() = play(creakId, 0.22f, 0.8f + (Math.random() * 0.3).toFloat())
     fun stomp() { play(stompId, 0.6f, 0.9f + (Math.random() * 0.2).toFloat()); vibrate(longArrayOf(0, 35)) }

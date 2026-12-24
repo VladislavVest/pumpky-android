@@ -13,7 +13,7 @@ import kotlin.random.Random
  * Пока раздел не пройден целиком, ни одна не повторится, даже после перезапуска.
  */
 object Jokes {
-    enum class Kind { DOOR, POP, NOTE, OWL, SKELETON, WITCH, SNOWMAN, SIGN, PAPER, RAVEN, HAND, TALK, KING, NEST }
+    enum class Kind { DOOR, POP, NOTE, OWL, SKELETON, WITCH, SNOWMAN, SIGN, PAPER, RAVEN, HAND, TALK, KING, NEST, COURT, GOSSIP, TUG, SPILL }
 
     private val loaded = HashMap<String, List<List<String>>>()
     private val sp: SharedPreferences by lazy { PumpkyApp.instance.getSharedPreferences("jokes", Context.MODE_PRIVATE) }
@@ -32,9 +32,9 @@ object Jokes {
         return joke
     }
 
-    /** 667-я: в общий круг не входит, выпадает раз на 666 стуков в избушку. */
+    /** Шутка №667: в общий круг не входит, выпадает раз на 666 стуков в избушку. */
     const val RARE_ONE_IN = 666
-    val rare: String get() = tr("Шуток было 666. Эту добавили, чтобы никто не волновался", "There were 666 jokes. This one was added so that nobody worries")
+    val rare: String get() = tr("Шутка №667. Перед ней была 666-я, и лес немного волновался. Уже всё хорошо", "Joke no. 667. It comes right after no. 666, so the forest was a bit nervous. All is well now")
 
     fun flush() { sp.edit().commit() }
 

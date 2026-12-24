@@ -257,14 +257,14 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
 
         "sound" -> Page(tr("Звук и музыка", "Sound and music"), back) {
             Section(tr("Громкость", "Volume")) {
-                ToggleRow(tr("Весь звук", "All sound"), !p.muted) { p.muted = !it; if (it) app.music.userTurnedOn(); sound() }
+                ToggleRow(tr("Весь звук", "All sound"), p.musicOn || p.sfxOn) { p.sound(it, it); if (it) app.music.userTurnedOn(); sound() }
                 SliderRow(tr("Общая громкость", "Master volume"), p.volume, 0..100, onDone = ::sound) { p.volume = it; app.music.applyVolume() }
-                ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfx) { p.sfx = it }
+                ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfxOn) { p.sound(p.musicOn, it); sound() }
                 ToggleRow(tr("Сигналы даже без звука", "Signals even when muted"), p.signalsIgnoreMute, tr("Сова, таймер и помидоро", "Owl, timer and pomodoro")) { p.signalsIgnoreMute = it }
             }
             Section(tr("Музыка", "Music")) {
-                ToggleRow(tr("Музыка", "Music"), p.music) { p.music = it; if (it) app.music.userTurnedOn(); sound() }
-                if (p.music) {
+                ToggleRow(tr("Музыка", "Music"), p.musicOn) { p.sound(it, p.sfxOn); if (it) app.music.userTurnedOn(); sound() }
+                if (p.musicOn) {
                     SliderRow(tr("Громкость музыки", "Music volume"), p.musicVolume, 0..100, onDone = ::sound) { p.musicVolume = it; app.music.applyVolume() }
                     TRACKS.forEach { t ->
                         Chip(t.title, app.music.playing == t.id, Modifier.fillMaxWidth()) { p.track = t.id; sound() }
@@ -293,7 +293,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 SliderRow(tr("💧 Сила дождя", "💧 Rain strength"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
                 SliderRow(tr("🌦 Громкость дождя", "🌦 Rain volume"), p.rainVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }) { p.rainVolume = it }
                 SliderRow(tr("⛈ Гром", "⛈ Thunder"), p.thunderVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }, onDone = { app.sfx.thunder(0.5f) }) { p.thunderVolume = it }
-                if (p.muted || !p.sfx) Text(tr("Сейчас звуки леса выключены, включить их можно в разделе «Звук и музыка».", "Forest sounds are off now, turn them on in “Sound and music”."), style = MaterialTheme.typography.bodySmall)
+                if (!p.sfxOn) Text(tr("Сейчас звуки леса выключены, включить их можно в разделе «Звук и музыка».", "Forest sounds are off now, turn them on in “Sound and music”."), style = MaterialTheme.typography.bodySmall)
             }
             Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -505,7 +505,7 @@ fun StatsScreen(onBack: () -> Unit) {
         Section(tr("Достижения", "Achievements") + "  $have/${Feats.ALL.size}") {
             if (game.goldCat) ToggleRow(tr("🐈 Золотой кот", "🐈 Golden cat"), app.prefs.goldCat, tr("Награда за все достижения", "The reward for every achievement")) { app.prefs.goldCat = it }
             else Text(
-                tr("🐈 Открой все, и по лесу пойдёт золотой кот. Осталось: ", "🐈 Unlock them all and a golden cat will walk the forest. Left: ") + Feats.left(st) + tr(". Праздники, полнолуние, пятница 13-е и 667-я шутка не обязательны.", ". Holidays, the full moon, Friday the 13th and joke 667 are optional."),
+                tr("🐈 Открой все, и по лесу пойдёт золотой кот. Осталось: ", "🐈 Unlock them all and a golden cat will walk the forest. Left: ") + Feats.left(st) + tr(". Праздники, полнолуние, пятница 13-е и шутка №667 не обязательны.", ". Holidays, the full moon, Friday the 13th and joke 667 are optional."),
                 style = MaterialTheme.typography.bodySmall,
             )
         }

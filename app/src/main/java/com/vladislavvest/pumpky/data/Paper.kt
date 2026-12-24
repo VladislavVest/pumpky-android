@@ -43,10 +43,16 @@ data class Paper(
     val headline: String get() {
         val n = popped
         val ru = "$n " + plural(n, "тыква", "тыквы", "тыкв"); val en = "$n " + if (n == 1) "pumpkin" else "pumpkins"
-        return when ((no + n) % 4) {
+        return when ((no + n) % 10) {
             0 -> tr("Итог недели: $ru! Семечки ищут до сих пор", "This week: $en! Seeds are still being found")
             1 -> tr("Хлоп! В лесу закрыто дел: $n", "Pop! Tasks done in the forest: $n")
             2 -> tr("На счету недели $ru. Белки аплодируют", "The week's score: $en. Squirrels applaud")
+            3 -> tr("Вороны пересчитали: $ru. Сошлось с третьего раза", "The ravens counted: $en. They agreed on the third try")
+            4 -> tr("Сенсация! $ru, и ни одной в суп", "Sensation! $en, and none went into soup")
+            5 -> tr("$ru за неделю. Грядка просит автограф", "$en in a week. The patch wants an autograph")
+            6 -> tr("Неделя удалась: $ru", "A good week: $en")
+            7 -> tr("Королевский указ: $ru признать подвигом", "Royal decree: $en shall count as a feat")
+            8 -> tr("Сова подтвердила: $ru. Угу", "The owl confirms: $en. Hoo")
             else -> tr("Лес шумит: $ru за неделю", "The forest is buzzing: $en in a week")
         }
     }
@@ -55,7 +61,27 @@ data class Paper(
     val news: List<String> get() = events.entries.sortedByDescending { it.value }.mapNotNull { (k, n) -> story(k, n) }.take(3)
         .ifEmpty { listOf(tr("Призраки требуют отпуск. Говорят, на этой неделе их никто не замечал.", "Ghosts demand a holiday. They say nobody noticed them this week.")) }
 
-    private fun story(key: String, n: Int): String? = when (key) {
+    /** Через неделю о том же пишут другими словами. */
+    private fun story(key: String, n: Int): String? = (if (no % 2 == 0) again(key, n) else null) ?: first(key, n)
+
+    private fun again(key: String, n: Int): String? = when (key) {
+        "pet" -> tr("Мурчание слышали даже на болоте. Кошку гладили ${times(n)}.", "The purring reached the swamp. The cat was petted ${times(n)}.")
+        "bolt" -> tr("Гроза без туч: ${times(n)}. Синоптики разводят лапами.", "Lightning out of a clear sky, ${times(n)}. Forecasters shrug their paws.")
+        "hog" -> tr("Ёжика разбудили ${times(n)}. Он свернулся и сделал вид, что шишка.", "The hedgehog was woken ${times(n)}. He curled up and pretended to be a pine cone.")
+        "door" -> tr("Избушка принимала гостей ${times(n)}. Чай кончился на третьем.", "The hut had visitors ${times(n)}. The tea ran out on the third.")
+        "witch" -> tr("Ведьму сбивали ${times(n)}. Она записалась на курсы виражей.", "The witch was knocked down ${times(n)}. She has signed up for a steering course.")
+        "snowman" -> tr("Снеговика собирали заново ${times(n)}. Морковка каждый раз на месте.", "The snowman was rebuilt ${times(n)}. The carrot was right there each time.")
+        "skull" -> tr("Череп катился по ступеням ${times(n)}. Говорит, вид отличный.", "The skull rolled down the stairs ${times(n)}. It says the view is great.")
+        "owl" -> tr("К сове за советом ходили ${times(n)}. Очередь ведёт себя мудро.", "The owl was consulted ${times(n)}. The queue behaves wisely.")
+        "raven" -> tr("Скриншоты отобраны у ворона ${times(n)}. Коллекция спасена.", "The raven gave up his screenshots ${times(n)}. The collection is safe.")
+        "hand" -> tr("Водяной пошутил ${times(n)}. Лягушки требуют продолжения.", "The swamp spirit cracked jokes ${times(n)}. The frogs demand more.")
+        "scarecrow" -> tr("Шляпа пугала летала ${times(n)}. Просит билет туда и обратно.", "The scarecrow's hat flew off ${times(n)}. It would like a return ticket.")
+        "king" -> tr("Во дворце шумно, указы звучали ${times(n)}. Стая кланяется до сих пор.", "Busy days at court, decrees were read ${times(n)}. The flock is still bowing.")
+        "feather" -> tr("Перьев поймано: $n. На подушку не хватит, на удачу вполне.", "Feathers were caught ${times(n)}. Not enough for a pillow, plenty for luck.")
+        else -> null
+    }
+
+    private fun first(key: String, n: Int): String? = when (key) {
         "pet" -> tr("Кошку погладили ${times(n)}. Кошка считает, что мало.", "The cat was petted ${times(n)}. The cat says that's not enough.")
         "bolt" -> tr("Молния сверкнула ${times(n)}. Луна просит предупреждать.", "Lightning struck ${times(n)}. The moon would like a warning.")
         "hog" -> tr("Ёжик фыркнул ${times(n)}. И каждый раз по делу.", "The hedgehog snorted ${times(n)}. Each time for a reason.")
@@ -65,6 +91,10 @@ data class Paper(
         "skull" -> tr("Скелет терял голову ${times(n)}. Нашлась столько же.", "The skeleton lost his head ${times(n)}. It was found just as often.")
         "owl" -> tr("Сова дала советов: $n. Помогло ей самой.", "The owl gave advice ${times(n)}. It helped her a lot.")
         "raven" -> tr("Ворона поймали ${times(n)}. Он утверждает, что поддавался.", "The raven was caught ${times(n)}. He claims he let it happen.")
+        "spill" -> tr("Воронье гнездо вытряхнули ${times(n)}. Ложки пересчитаны, одна довольна.", "The ravens' nest was shaken out ${times(n)}. The spoons were counted, one enjoyed it.")
+        "nest" -> tr("Из гнезда показали блестяшек: $n. Музей завидует.", "Shiny things were shown off ${times(n)}. The museum is jealous.")
+        "tug" -> tr("Сову дёрнули за перо ${times(n)}. Вороны утверждают, что это ветер.", "The owl's feather was tugged ${times(n)}. The ravens say it was the wind.")
+        "spin" -> tr("Вороны катались на карусели ${times(n)}. Билеты спрашивали у солнца.", "The ravens rode the carousel ${times(n)}. The sun checked the tickets.")
         "hand" -> tr("Водяному пожали руку ${times(n)}. Рука просохнуть не успевает.", "The swamp spirit's hand was shaken ${times(n)}. It never gets a chance to dry.")
         "scarecrow" -> tr("Пугало чихнуло ${times(n)}. Лес хором желает здоровья.", "The scarecrow sneezed ${times(n)}. The whole forest says bless you.")
         "king" -> tr("Вороний король издал указов: $n. Выполнены почти все.", "The raven king issued decrees ${times(n)}. Most of them were obeyed.")

@@ -130,6 +130,13 @@ class Prefs(ctx: Context) {
     /** Что считать в статистике: свой трек или встроенная мелодия. */
     private val trackId: String? get() = if (track == Own.TRACK) track else builtInTrack(track)?.id
 
+    val musicOn: Boolean get() = music && !muted
+    val sfxOn: Boolean get() = sfx && !muted
+    /** Что должно звучать. Выключили и то и другое — это «без звука». */
+    fun sound(music: Boolean, sfx: Boolean) {
+        muted = !music && !sfx
+        if (!muted) { this.music = music; this.sfx = sfx }
+    }
     val rules: Rules get() = Rules(pomodoro, pomoWork, pomoBreak, if (music && !muted && musicVolume > 0 && volume > 0) trackId else null)
 }
 

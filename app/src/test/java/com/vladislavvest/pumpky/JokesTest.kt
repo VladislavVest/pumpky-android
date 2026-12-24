@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JokesTest {
+    private val PAIRS = setOf(Jokes.Kind.TALK, Jokes.Kind.COURT, Jokes.Kind.GOSSIP, Jokes.Kind.SPILL)
     private val all = Jokes.split("один\nдва\n+ три\n+ четыре\nпять\n\nшесть\n", blocks = false)
 
     @Test fun `круг без повторов, продолжения идут подряд`() {
@@ -36,19 +37,21 @@ class JokesTest {
     }
 
     @Test fun `в файлах нет пустых разделов и повторов`() {
+        val items = mutableListOf<List<Int>>()
         for (k in Jokes.Kind.entries) for (l in listOf("ru", "en")) {
             val list = Jokes.split(File("src/main/assets/jokes/${k.name.lowercase()}.$l.txt").readText(), blocks = k == Jokes.Kind.RAVEN).flatten()
-            assertTrue("$k $l", list.size >= if (k == Jokes.Kind.KING || k == Jokes.Kind.NEST) 14 else if (k == Jokes.Kind.TALK) 36 else 39); assertEquals("$k $l", list.size, list.map(Jokes::id).toSet().size)
+            assertTrue("$k $l", list.size >= if (k == Jokes.Kind.TUG || k == Jokes.Kind.SPILL) 16 else 39); assertEquals("$k $l", list.size, list.map(Jokes::id).toSet().size)
             if (k == Jokes.Kind.SIGN) assertTrue(list.all { it.split(" | ").size == 2 })
-            if (k == Jokes.Kind.TALK) assertTrue(list.all { it.split(" | ").size in 2..4 })
-            if (k == Jokes.Kind.NEST) assertEquals("$l", listOf(0, 1, 4, 2, 3, 3, 0, 1, 4, 3, 2, 1, 0, 4), list.map(com.vladislavvest.pumpky.ui.RavensScene::itemOf))
+            if (k in PAIRS) assertTrue("$k $l", list.all { it.split(" | ").size in 2..5 })
+            if (k == Jokes.Kind.NEST) { items += list.map(com.vladislavvest.pumpky.ui.RavensScene::itemOf); assertEquals((0..15).toSet(), items.last().toSet()) }
             if (k == Jokes.Kind.PAPER) assertTrue(list.all { ". " in it } && list.map { it.substringBefore('.') }.toSet().size >= 3)
         }
+        assertEquals("на двух языках в гнезде одно и то же", items[0], items[1])
     }
 
     @Test fun `с редкой шуток не 666`() {
         val all = Jokes.Kind.entries.sumOf { k -> Jokes.split(File("src/main/assets/jokes/${k.name.lowercase()}.ru.txt").readText(), blocks = k == Jokes.Kind.RAVEN).flatten().size } + 1
-        assertTrue("$all", all >= 500 && all != 666)
+        assertTrue("$all", all >= 1000 && all != 666)
         println("Шуток: $all")
     }
 

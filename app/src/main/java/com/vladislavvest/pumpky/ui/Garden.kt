@@ -113,6 +113,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     var zen by remember { mutableStateOf(false) }
     var goalOpen by remember { mutableStateOf(false) }
     var gladesOpen by remember { mutableStateOf(false) }
+    var soundOpen by remember { mutableStateOf(false) }
     var alarmOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var summary by remember { mutableStateOf(false) }
@@ -209,7 +210,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Snug { GladeTabs { gladesOpen = true } }
-                Snug { TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Вернуть карточки можно кнопкой в углу", "Just the forest. Bring the cards back with the corner button") }) }
+                Snug { TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Вернуть карточки можно кнопкой в углу", "Just the forest. Bring the cards back with the corner button") }, onSound = { soundOpen = true }) }
                 BreakBar()
                 Grid(
                     Modifier.weight(1f), hiding, places, trash, grown, { grown = null }, boo, { boo = null },
@@ -287,6 +288,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         }
     }
 
+    if (soundOpen) SoundDialog { soundOpen = false }
     if (gladesOpen) GladesDialog { gladesOpen = false }
     if (goalOpen) GoalDialog { goalOpen = false }
     if (alarmOpen) AlarmDialog { alarmOpen = false }
@@ -445,7 +447,7 @@ private fun MoreTabs(sign: String, label: String, modifier: Modifier, onClick: (
 }
 
 @Composable
-private fun TopBar(onGlades: () -> Unit, onGoal: () -> Unit, onZen: () -> Unit) {
+private fun TopBar(onGlades: () -> Unit, onGoal: () -> Unit, onZen: () -> Unit, onSound: () -> Unit) {
     val app = PumpkyApp.instance
     val s = app.game.state
     val streak = s.stats.streak(app.game.today())
@@ -459,10 +461,10 @@ private fun TopBar(onGlades: () -> Unit, onGoal: () -> Unit, onZen: () -> Unit) 
         GoalChip(onGoal)
         Spacer(Modifier.padding(3.dp))
         IconBtn("🌲", tr("Спрятать карточки и смотреть на лес", "Hide the cards and watch the forest"), onZen)
-        IconBtn(if (app.prefs.muted) "🔇" else "🔊", tr("Звук", "Sound")) {
-            app.prefs.muted = !app.prefs.muted
-            if (!app.prefs.muted) app.music.userTurnedOn()
-            app.game.changed()
+        Box {
+            IconBtn(if (app.prefs.musicOn || app.prefs.sfxOn) "🔊" else "🔇", tr("Звук", "Sound"), onSound)
+            // что-то одно выключено: маленькая картинка показывает, что осталось
+            if (app.prefs.musicOn != app.prefs.sfxOn) Ico(if (app.prefs.musicOn) "🎵" else "🎃", 15.dp, Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 5.dp))
         }
     }
 }
