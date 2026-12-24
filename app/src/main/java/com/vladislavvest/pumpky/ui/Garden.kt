@@ -683,7 +683,7 @@ private fun PumpkinCard(
                     val squash = if (b in 0.36f..0.5f) sin((b - 0.36f) / 0.14f * PI.toFloat()) * 0.14f else -0.12f * jump
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, if (b > 0f) 0.95f else 0.5f)
                     translationY = -30.dp.toPx() * jump; translationX = 5.dp.toPx() * shiver
-                    scaleX = pop.value * (1f + squash); scaleY = pop.value * (1f - squash); alpha = if (p.popped) 0.75f else 1f
+                    scaleX = pop.value * (1f + squash); scaleY = pop.value * (1f - squash)
                 }
                 .clickable(quiet, null, onClick = onPumpkin)
                 .semantics { contentDescription = if (p.popped) tr("Посадить заново: ", "Replant: ") + title else tr("Лопнуть: ", "Pop: ") + title },

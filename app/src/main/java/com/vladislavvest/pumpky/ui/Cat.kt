@@ -264,7 +264,7 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, lowest: ()
                     }
                     s < 2.95f -> { pose = HuntSheet.CROUCH; wiggle = 1.5f * sin(s * 24f) * smooth((s - 2.1f) / 0.3f); lead(56f, 48f + 9f * sin(time * 6f), 4f) }
                     leapt < 0f -> {
-                        if (ran < 0f) { ran = time; app.sfx.rustle() }
+                        if (ran < 0f) ran = time
                         val r = time - ran; wiggle = 0f
                         pose = (r / 0.085f).toInt() % 4
                         gone += dt * 240f * dp * smooth(r / 0.25f + 0.3f)
@@ -278,7 +278,7 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, lowest: ()
                         high = 62f * dp * 4f * u * (1f - u); gone += dt * 62f * dp; wiggle = 16f * smooth((u - 0.55f) / 0.45f)
                         lead(if (u < 0.35f) 6f else 2f, if (u < 0.35f) 128f else 205f, 9f) // выскользнул из-под лап
                     }
-                    sat < 0f -> { pose = 2; high = 0f; wiggle = 0f; if (time - leapt > 1.0f) { sat = time; app.sfx.rustle() }; lead(4f, 215f, 5f) }
+                    sat < 0f -> { pose = 2; high = 0f; wiggle = 0f; if (time - leapt > 1.0f) { sat = time; app.sfx.paws() }; lead(4f, 215f, 5f) }
                     time - sat < 3.2f -> {
                         pose = HuntSheet.SIT; val u = time - sat
                         CatHunt.at = Offset((nose + dir * (12f + 34f * sin(u * 2.6f)) * dp).coerceIn(10f * dp, screen - 10f * dp), floor - (215f + 24f * u + 22f * cos(u * 2.6f)) * dp); CatHunt.pull = 5f
@@ -370,7 +370,8 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, lowest: ()
         // облачко сбоку от кошки, на её же высоте; нажатия сквозь него проходят
         advice?.takeIf { time < adviceTill && !Meeting.noticed && !petted }?.let {
             val edge = ((if (left) screen - x else x + catW) / density).dp
-            Box(Modifier.fillMaxSize().padding(start = if (left) 10.dp else edge, end = if (left) edge else 10.dp, bottom = 14.dp), contentAlignment = if (left) Alignment.BottomEnd else Alignment.BottomStart) {
+            // справа внизу в «просто лес» стоит круглая кнопка возврата карточек
+            Box(Modifier.fillMaxSize().padding(start = if (left) 10.dp else edge, end = if (left) edge else if (zen) 76.dp else 10.dp, bottom = 14.dp), contentAlignment = if (left) Alignment.BottomEnd else Alignment.BottomStart) {
                 Text(
                     it, color = Pal.Gold, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF00A0E18)).border(1.dp, Color(0x8CFFB142), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp),

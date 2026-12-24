@@ -358,9 +358,15 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 living?.run { talk(fit(size), t) }
                 swarm?.run { draw(t) }
             }
-            if (CatHunt.on) { if (flies.none { it.prey }) (flies.minByOrNull { (it.pos - CatHunt.at).getDistance() } ?: lure.also { it.pos = Offset(size.width * 0.5f, size.height * 0.4f) }).run { prey = true; theme = 0; app.sfx.firefly() } }
+            // добычу выбираем один раз за охоту: при выключенных светлячках список пуст, и её роль играет lure
+            if (CatHunt.on && (if (flies.isEmpty()) !lure.prey else flies.none { it.prey })) {
+                val tapped = flies.filter { t - it.burstAt in 0f..0.6f }.maxByOrNull { it.burstAt }
+                val prey = tapped ?: flies.minByOrNull { (it.pos - CatHunt.at).getDistance() } ?: lure.also { it.pos = Offset(size.width * 0.5f, size.height * 0.4f) }
+                prey.prey = true; prey.theme = 0
+                if (tapped == null) app.sfx.firefly()
+            }
             flies.forEach { fly(it, t, dt) }
-            if (flies.isEmpty() && (CatHunt.on || lure.away.getDistance() > 4f)) fly(lure, t, dt)
+            if (flies.isEmpty() && (CatHunt.on || lure.prey || lure.away.getDistance() > 4f)) fly(lure, t, dt)
             if (raining && front) { rain.step(minOf(dt, 0.05f), size.width / density, size.height / density, prefs.rain); rain.run { draw(t, drops) } }
         }
         // кого-то можно поймать прямо поверх карточек

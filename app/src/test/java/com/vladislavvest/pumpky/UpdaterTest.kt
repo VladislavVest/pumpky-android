@@ -16,6 +16,8 @@ class UpdaterTest {
 
     @Test fun testBuildUpdatesToRelease() {
         assertTrue(Updater.isNewer("0.1.0", "0.1.0-test3"))
+        assertTrue(Updater.isNewer("0.1.1", "0.1.0-test16"))
+        assertTrue(Updater.isNewer("0.1.1", "0.1.1-test17"))
         assertFalse(Updater.isNewer("0.1.0", "0.2.0-test1"))
     }
 

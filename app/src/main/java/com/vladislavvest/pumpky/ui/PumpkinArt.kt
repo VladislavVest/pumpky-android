@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -82,6 +84,9 @@ fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifie
     val image = remember(skin.id, p.popped) { picture(res, if (p.popped) skin.broken else skin.intact) }
     val filter = remember(p.hue, p.golden) { if (p.golden) GOLD else hue(p.hue) }
     Canvas(modifier) {
+        // лопнутая чуть прозрачная. Слой с запасом по краям: обычная прозрачность обрезала бы помпон и брызги по границе картинки
+        val spare = 24f * density
+        if (p.popped) drawContext.canvas.saveLayer(Rect(-spare, -spare, size.width + spare, size.height + spare), Paint().apply { alpha = 0.75f })
         if (p.popped) p.stainColor?.let { stain(picture(res, R.drawable.blot), Color(it), p.stainRot, p.stainScale) }
         val g = glow()
         if (!p.popped && (g > 0f || p.golden)) {
@@ -103,6 +108,7 @@ fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifie
                 drawCircle(Brush.radialGradient(0f to Color(0xCCFFF1B0), 0.4f to Color(0x80FDA54A), 1f to Color.Transparent, center = c, radius = r), r, c, blendMode = BlendMode.Screen)
             }
         }
+        if (p.popped) drawContext.canvas.restore()
     }
 }
 
@@ -112,9 +118,12 @@ private const val BASE = 268f
 
 /** Пятно под лопнутой тыквой: клякса от vlad, перекрашенная под брызги скина. */
 private fun DrawScope.stain(blot: ImageBitmap, c: Color, rot: Float, sc: Float) {
-    val w = size.width * 1.06f * sc
-    val h = w * 0.52f // лежит на земле, поэтому сплюснута
-    val o = Offset(center.x, size.height * 0.82f)
+    // карточка обрезает всё, что вышло за её край, поэтому клякса с поворотом целиком помещается в картинку
+    val tilt = kotlin.math.abs(rot * 0.4f) * PI.toFloat() / 180f
+    val flat = 0.52f // лежит на земле, поэтому сплюснута
+    val w = minOf(size.width * 1.06f * sc, (size.width + 6f * density) / (cos(tilt) + flat * sin(tilt)))
+    val h = w * flat
+    val o = Offset(center.x, minOf(size.height * 0.82f, size.height + 3f * density - (w * sin(tilt) + h * cos(tilt)) / 2f))
     rotate(rot * 0.4f, o) {
         drawImage(
             blot, dstOffset = IntOffset((o.x - w / 2).toInt(), (o.y - h / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()),
