@@ -58,6 +58,9 @@ class Prefs(ctx: Context) {
     /** Раньше дождь и гром были на одном ползунке: что человек выбрал, то и остаётся. */
     var rainVolume by int("rainVolume", sp.getInt("weatherVolume", 60))
     var thunderVolume by int("thunderVolume", sp.getInt("weatherVolume", 70))
+    /** Кнопки и всё живое в лесу: у каждого свой ползунок. */
+    var clickVolume by int("clickVolume", 40)
+    var forestVolume by int("forestVolume", 100)
     var signalsIgnoreMute by bool("signalsIgnoreMute", true)
 
     // лес
@@ -102,6 +105,9 @@ class Prefs(ctx: Context) {
     var noteDay by long("noteDay", 0L)
     /** Кошка уже показывала новичку на луну. */
     var moonHint by bool("moonHint", false, false)
+    /** Что кошка уже подсказывала, через запятую, и через сколько прогулок скажет ещё. */
+    var catHints by str("catHints", "", false)
+    var catHintIn by int("catHintIn", 1, false)
 
     /** Уже познакомились, уже спрашивали про батарею, что ответили на «Понравилось?» и когда всё началось. */
     var welcomed by bool("welcomed", false, false)

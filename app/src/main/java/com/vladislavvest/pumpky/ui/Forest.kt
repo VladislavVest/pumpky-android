@@ -59,9 +59,10 @@ private var forestTime = 20f
 /** Часы леса в секундах. На слабых телефонах хватает ~30 кадров, батарея целее. */
 @Composable
 fun rememberForestClock(): () -> Float {
-    var t by remember { mutableFloatStateOf(forestTime) }
+    // после двух часов счёт начинается сначала, а с ним и сцена: её отметки времени уже не годятся
+    var t by remember { if (forestTime > 7_200f) { forestTime = 20f; PumpkyApp.instance.own.renew() }; mutableFloatStateOf(forestTime) }
     LaunchedEffect(Unit) {
-        val from = if (forestTime > 7_200f) 20f else forestTime
+        val from = forestTime
         var start = 0L
         var last = 0L
         while (true) withFrameNanos { n ->

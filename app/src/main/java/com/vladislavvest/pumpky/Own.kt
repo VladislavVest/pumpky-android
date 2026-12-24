@@ -35,6 +35,8 @@ class Own(private val app: PumpkyApp) {
     private var living: Pair<String, Living?>? = null
     fun living(look: String): Living? = living?.takeIf { it.first == look }?.second ?: Living.of(app.resources, look).also { living = look to it }
 
+    fun renew() { living = null }
+
     /** Картинка вместо леса, null — обычный лес. */
     var background by mutableStateOf<ImageBitmap?>(null); private set
     var hasBackground by mutableStateOf(false); private set

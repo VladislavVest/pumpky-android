@@ -201,11 +201,19 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     private val owl by lazy { Owl(res) }
 
     fun DrawScope.owl(f: Fit, t: Float, dt: Float, stage: Stage) { val p = perch ?: return; owl.run { draw(f, p, t, dt, stage) } }
-    fun wakeOwl(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+    open fun wakeOwl(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
         val home = perch ?: return false
         return owl.tap(p, home, minR, t, stage) { text, at -> speak(text, at, home::place) { f -> home.place(f) - Offset(0f, home.tall * 1.34f * f.k) } }
     }
     protected fun owlSits(t: Float) = perch != null && owl.sits(t)
+    protected fun startleOwl(t: Float, secs: Float) = owl.startle(t, secs)
+    protected fun offendOwl(t: Float, stage: Stage) = owl.leave(t, stage, angry = true)
+    /** Сова отвечает. Возвращает, сколько секунд это читать. */
+    protected fun owlSpeaks(text: String, t: Float, stage: Stage): Float {
+        val home = perch ?: return 0f
+        stage.sfx.hoot()
+        return speak(text, t + 0.1f, home::place) { f -> home.place(f) - Offset(0f, home.tall * 1.34f * f.k) }.also { owl.startle(t, it) }
+    }
     /** Сову дёрнули за перо. Возвращает, сколько секунд она ворчит. */
     protected fun tugOwl(t: Float, stage: Stage): Float {
         val home = perch ?: return 0f

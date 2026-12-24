@@ -61,7 +61,7 @@ class Sfx(private val app: PumpkyApp) {
     /** Шум дождя. Громкость своя и от силы дождя не зависит. Звучит, только пока приложение на экране. */
     fun syncRain() {
         val p = app.prefs
-        val v = if (!app.foreground || p.muted || !p.sfx || p.rain == 0) 0f else (0.9f * p.rainVolume / 100f * p.volume / 100f).coerceIn(0f, 1f)
+        val v = if (!app.foreground || p.muted || !p.sfx || p.rain == 0) 0f else (0.9f * p.rainVolume / 100f * p.forestVolume / 100f * p.volume / 100f).coerceIn(0f, 1f)
         rainIds.forEachIndexed { i, id ->
             val l = if (i == 0) v else v * 0.45f; val r = if (i == 0) v * 0.45f else v
             if (v < 0.002f || !rainReady[i]) { if (rainStreams[i] != 0) pool.stop(rainStreams[i]); rainStreams[i] = 0 }
@@ -70,23 +70,28 @@ class Sfx(private val app: PumpkyApp) {
         }
     }
 
-    private fun play(id: Int, base: Float, rate: Float = 1f) {
+    private fun play(id: Int, base: Float, rate: Float = 1f, button: Boolean = false) {
         val p = app.prefs
         if (!p.sfx || p.muted) return
-        val v = (base * p.volume / 100f).coerceIn(0f, 1f)
+        val v = (base * p.volume / 100f * (if (button) p.clickVolume else p.forestVolume) / 100f).coerceIn(0f, 1f)
         if (v > 0.001f) pool.play(id, v, v, 1, 0, rate)
     }
 
-    fun click() = play(click, 0.32f, 0.95f + (Math.random() * 0.1).toFloat())
+    private var triedAt = 0L
+    /** Ползунок двигают: сразу слышно, что получится. */
+    fun tryButtons() { val now = android.os.SystemClock.uptimeMillis(); if (now - triedAt > 110) { triedAt = now; click() } }
+    fun tryForest() { syncRain(); val now = android.os.SystemClock.uptimeMillis(); if (now - triedAt > 450) { triedAt = now; caw() } }
+
+    fun click() = play(click, 0.32f, 0.95f + (Math.random() * 0.1).toFloat(), button = true)
 
     /** Открылся раздел или другая поляна. */
-    fun open() = play(click, 0.32f, 0.8f + (Math.random() * 0.06).toFloat())
+    fun open() = play(click, 0.32f, 0.8f + (Math.random() * 0.06).toFloat(), button = true)
     fun grow() = play(grow, 0.5f)
     fun hiss() { play(hissId, 0.5f, 0.95f + (Math.random() * 0.12).toFloat()); vibrate(longArrayOf(0, 45)) }
     fun purr() = play(purr, 0.7f)
 
     /** Избушка: свет, скрип досок, шаг лапой, кто-то в темноте. */
-    fun light() = play(click, 0.3f, 0.68f)
+    fun light() = play(click, 0.18f, 0.68f)
     fun knock() = play(stompId, 0.18f, 1.7f)
     fun creak() = play(creakId, 0.22f, 0.8f + (Math.random() * 0.3).toFloat())
     fun stomp() { play(stompId, 0.6f, 0.9f + (Math.random() * 0.2).toFloat()); vibrate(longArrayOf(0, 35)) }
@@ -191,7 +196,7 @@ class Sfx(private val app: PumpkyApp) {
     /** Звук заставки. */
     fun intro() {
         val p = app.prefs
-        val v = 0.7f * p.volume / 100f
+        val v = 0.7f * p.volume / 100f * p.forestVolume / 100f
         if (!p.sfx || p.muted || v <= 0f) return
         stopIntro()
         introPlayer = runCatching { MediaPlayer.create(app, R.raw.intro) }.getOrNull()?.apply { setVolume(v, v); start() }

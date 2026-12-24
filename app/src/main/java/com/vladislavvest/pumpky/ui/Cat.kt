@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -47,6 +48,9 @@ import androidx.compose.ui.unit.sp
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.Feats
+import com.vladislavvest.pumpky.data.Hints
+import com.vladislavvest.pumpky.data.Jokes
+import com.vladislavvest.pumpky.owlHint
 import com.vladislavvest.pumpky.tr
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -86,7 +90,11 @@ private object CatSheet {
 }
 
 /** Новичку, который не нашёл ни одного секрета, кошка один раз показывает на луну. */
-object CatHint { var asked = false }
+object CatHint {
+    var asked = false
+    /** Попросили подсказку про пасхалку. */
+    var tell = false
+}
 
 /** Просьбы коту со стороны: позвали по имени. */
 object CatWish {
@@ -150,6 +158,9 @@ private object CatActs {
         List(9) { listOf<Shot>(52 to 0.055f, 53 to 0.055f) }.flatten() + listOf<Shot>(54 to 0.35f, CatSheet.HISS_PEAK to 0.06f, CatSheet.ARCHED to 0.6f) +
         CatSheet.ARCH.reversed().each(0.07f) + (24..26).each(0.055f) + look(0.6f) + blink + CatSheet.LICK.shots(0.09f) + back
 
+    /** Села, смотрит на тебя и рассказывает [sec] секунд. */
+    fun tell(sec: Float): List<Shot> = turn + CatSheet.SIT.each(0.05f) + (CatSheet.SIT.last to sec) + CatSheet.SIT.reversed().each(0.055f) + look(0.3f) + blink + back
+
     /** Светлячок ускользнул: оглянулся на тебя, облизнулся, будто так и надо. */
     fun missed(): List<Shot> = turn + look(1.1f) + blink + look(0.5f) + blink + CatSheet.LICK.shots(0.09f) + back
 
@@ -160,18 +171,18 @@ private object CatActs {
 
 /** Котик гуляет по низу экрана: идёт, останавливается, облизывается. Погладь — сядет и замурлычет. */
 @Composable
-fun GardenCat(zen: Boolean, modifier: Modifier = Modifier, startNow: Boolean = false) {
+fun GardenCat(zen: Boolean, modifier: Modifier = Modifier, startNow: Boolean = false, lowest: () -> Float = { 0f }) {
     var walking by remember { mutableStateOf(startNow) }
     var trips by remember { mutableIntStateOf(0) }
     LaunchedEffect(trips) {
         if (!walking) { delay(if (trips == 0) 6_000L + Random.nextLong(6_000) else 45_000L + Random.nextLong(45_000)); walking = true }
     }
     LaunchedEffect(CatWish.now) { if (CatWish.now) { CatWish.now = false; walking = true } }
-    if (walking) CatWalk(zen, modifier, first = trips == 0) { walking = false; trips++ }
+    if (walking) CatWalk(zen, modifier, first = trips == 0, lowest = lowest) { walking = false; trips++ }
 }
 
 @Composable
-private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: () -> Unit) {
+private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, lowest: () -> Float, onGone: () -> Unit) {
     val app = PumpkyApp.instance
     val ctx = LocalContext.current
     val density = LocalDensity.current.density
@@ -193,6 +204,8 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: ()
     var time by remember { mutableFloatStateOf(0f) }
     var petAt by remember { mutableFloatStateOf(-10f) }
     var hint by remember { mutableStateOf(false) }
+    var advice by remember { mutableStateOf<String?>(null) }
+    var adviceTill by remember { mutableFloatStateOf(0f) }
     val acts = remember { ArrayDeque<Shot>() }
 
     LaunchedEffect(Unit) {
@@ -209,6 +222,10 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: ()
         val teach = CatHint.asked || app.game.missesSecrets()
         CatHint.asked = false
         var taught = !teach
+        // подсказка про пасхалку: не на каждой прогулке, не в фокусе и только если облачко не ляжет на тыквы
+        val told = CatHint.tell; CatHint.tell = false
+        if (!told && !teach && !app.prefs.focus) app.prefs.catHintIn -= 1
+        var tell = told || !teach && !app.prefs.focus && app.prefs.catHintIn <= 0
         try {
         while (screen == 0f || gone < screen + catW) withFrameNanos { n ->
             val dt = if (last == 0L) 0f else ((n - last) / 1e9f).coerceAtMost(0.1f)
@@ -270,6 +287,18 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: ()
                 }
                 return@withFrameNanos
             }
+            if (tell && !busy && acts.isEmpty() && screen > 0f && gone > catW * 1.03f) {
+                tell = false
+                val look = Pranks.test?.look ?: app.game.state.look
+                val seen = app.prefs.catHints.split(',').filter { it.isNotEmpty() }
+                val h = if (told || zen || lowest() < floor - 80f * density) Hints.pick(app.game.world.stats, look, seen) else null
+                if (h != null) {
+                    val text = tr("Мяу! ", "Meow! ") + Hints.place(h, look).let { it + (if (h.riddle) owlHint(h.key) else Hints.easy(h.key)).let { s -> if (it.isEmpty()) s.replaceFirstChar(Char::uppercase) else s.replaceFirstChar(Char::lowercase) } }
+                    advice = text; val secs = Jokes.seconds(text) + 2f; adviceTill = time + secs + 0.7f
+                    app.prefs.catHints = (seen - h.key + h.key).joinToString(","); app.prefs.catHintIn = 3 + Random.nextInt(3)
+                    acts += CatActs.tell(secs); stops.clear(); held = 0f; app.sfx.purr()
+                }
+            }
             if (acts.isNotEmpty()) {
                 held += dt
                 while (acts.isNotEmpty() && held >= acts.first().second) { held -= acts.first().second; acts.removeFirst() }
@@ -302,6 +331,7 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: ()
                     hint = CatMood.pet()
                     petAt = time
                     val standing = acts.isNotEmpty()
+                    advice = null
                     acts.clear(); acts += CatActs.purr(if (hint) 4 else 2, standing)
                     app.sfx.purr()
                     app.game.bump("pet")
@@ -337,6 +367,16 @@ private fun CatWalk(zen: Boolean, modifier: Modifier, first: Boolean, onGone: ()
             if (zen) tr("Мяу! Потрогай луну. Лучше три раза", "Meow! Touch the moon. Three times is best") else tr("Мяу! Спрячь тыквы ёлочкой и потрогай луну", "Meow! Hide the pumpkins and touch the moon"), color = Pal.Gold, style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp).clip(RoundedCornerShape(50)).background(Color(0xF00A0E18)).border(1.dp, Color(0x8CFFB142), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
         )
+        // облачко сбоку от кошки, на её же высоте; нажатия сквозь него проходят
+        advice?.takeIf { time < adviceTill && !Meeting.noticed && !petted }?.let {
+            val edge = ((if (left) screen - x else x + catW) / density).dp
+            Box(Modifier.fillMaxSize().padding(start = if (left) 10.dp else edge, end = if (left) edge else 10.dp, bottom = 14.dp), contentAlignment = if (left) Alignment.BottomEnd else Alignment.BottomStart) {
+                Text(
+                    it, color = Pal.Gold, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF00A0E18)).border(1.dp, Color(0x8CFFB142), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
         if (hint && time - petAt < 4.5f) {
             val shape = RoundedCornerShape(50)
             Text(

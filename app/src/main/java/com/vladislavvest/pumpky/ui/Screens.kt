@@ -260,6 +260,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 ToggleRow(tr("Весь звук", "All sound"), p.musicOn || p.sfxOn) { p.sound(it, it); if (it) app.music.userTurnedOn(); sound() }
                 SliderRow(tr("Общая громкость", "Master volume"), p.volume, 0..100, onDone = ::sound) { p.volume = it; app.music.applyVolume() }
                 ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfxOn) { p.sound(p.musicOn, it); sound() }
+                if (p.sfxOn) SoundSliders()
                 ToggleRow(tr("Сигналы даже без звука", "Signals even when muted"), p.signalsIgnoreMute, tr("Сова, таймер и помидоро", "Owl, timer and pomodoro")) { p.signalsIgnoreMute = it }
             }
             Section(tr("Музыка", "Music")) {

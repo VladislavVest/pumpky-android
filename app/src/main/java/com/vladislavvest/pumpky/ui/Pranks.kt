@@ -92,6 +92,7 @@ object Pranks {
             Test(null, tr("Лесная газета", "The forest newspaper"), true) { _, _, _ -> paper = game.samplePaper() },
             Test(null, tr("Светлячки пишут «привет»", "Fireflies spell «hi»"), true) { _, _, _ -> hello++ },
             Test(null, tr("Кошка показывает на луну", "The cat points at the moon"), true) { _, _, _ -> CatHint.asked = true; CatWish.now = true },
+            Test(null, tr("Кошка даёт подсказку", "The cat gives a hint"), true) { _, _, _ -> CatHint.tell = true; CatWish.now = true },
             Test(null, tr("Призрак", "A ghost"), true) { _, _, _ -> ghost++ },
             Test(null, tr("Ворон крадёт шапку у тыквы", "The raven steals a pumpkin's hat"), false) { _, _, s -> if (game.state.pumpkins.any { !it.popped }) { santa = true; steal++ } else s.say(needPumpkin()) },
             Test(null, tr("Карточка «Нравится Pumpky?»", "The «Enjoying Pumpky?» card"), false) { _, _, _ -> card = Card.SUPPORT },

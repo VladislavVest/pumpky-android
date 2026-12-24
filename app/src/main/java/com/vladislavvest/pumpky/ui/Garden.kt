@@ -229,7 +229,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
                 Snug { BottomBar(onTimer = { alarmOpen = true }, openStats, openMenu) { toast = tr("Нажми ещё раз, чтобы выйти. Всё сохранено", "Tap again to exit. Everything is saved") } }
             }
         }
-        if (prefs.cat) GardenCat(zen, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 6.dp else 66.dp), startCat)
+        if (prefs.cat) GardenCat(zen, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 6.dp else 66.dp), startCat) { places.values.maxOfOrNull { c -> if (c.isAttached) c.boundsInRoot().bottom else 0f } ?: 0f }
         BurstLayer(bursts)
         combos.forEach { (key, c) -> androidx.compose.runtime.key(key) { ComboLabel(c) { combos.remove(key) } } }
         if (bats) Bats { bats = false }

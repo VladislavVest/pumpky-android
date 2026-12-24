@@ -99,6 +99,8 @@ data class Paper(
         "scarecrow" -> tr("Пугало чихнуло ${times(n)}. Лес хором желает здоровья.", "The scarecrow sneezed ${times(n)}. The whole forest says bless you.")
         "king" -> tr("Вороний король издал указов: $n. Выполнены почти все.", "The raven king issued decrees ${times(n)}. Most of them were obeyed.")
         "feather" -> tr("Поймано чёрных перьев: $n. Вороны просят вернуть, им дует.", "Black feathers were caught ${times(n)}. The ravens want them back, it's drafty.")
+        "crown" -> tr("Корону угоняли ${times(n)}. Каждый раз возвращали с извинениями.", "The crown was hijacked ${times(n)}. It was always returned with an apology.")
+        "quarrel" -> tr("Король и сова поссорились ${times(n)}. Мирились молча, но красиво.", "The king and the owl quarrelled ${times(n)}. They made up silently, but in style.")
         "undo" -> tr("Тыквы возвращались на грядку ${times(n)}. Соскучились.", "Pumpkins came back to the patch ${times(n)}. They missed it.")
         else -> null
     }

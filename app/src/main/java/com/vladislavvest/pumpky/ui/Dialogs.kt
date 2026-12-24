@@ -146,6 +146,15 @@ fun GoalDialog(onClose: () -> Unit) {
     }
 }
 
+/** Громкость кнопок и леса, по отдельности. */
+@Composable
+fun SoundSliders() {
+    val app = PumpkyApp.instance
+    val p = app.prefs
+    SliderRow(tr("Кнопки", "Buttons"), p.clickVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }) { p.clickVolume = it; app.sfx.tryButtons() }
+    SliderRow(tr("Звуки леса", "Forest sounds"), p.forestVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }) { p.forestVolume = it; app.sfx.tryForest() }
+}
+
 /** Рожок: что именно выключить. */
 @Composable
 fun SoundDialog(onClose: () -> Unit) {
@@ -161,6 +170,7 @@ fun SoundDialog(onClose: () -> Unit) {
         DialogTitle(tr("Звук", "Sound"))
         ToggleRow(tr("🎵 Музыка", "🎵 Music"), p.musicOn) { set(it, p.sfxOn) }
         ToggleRow(tr("🎃 Звуки леса и кнопок", "🎃 Forest and button sounds"), p.sfxOn) { set(p.musicOn, it) }
+        if (p.sfxOn) SoundSliders()
         val on = p.musicOn || p.sfxOn
         GhostButton(if (on) tr("🔇 Выключить всё", "🔇 Turn everything off") else tr("🔊 Включить всё", "🔊 Turn everything on"), Modifier.fillMaxWidth()) { set(!on, !on) }
         Text(

@@ -15,7 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JokesTest {
-    private val PAIRS = setOf(Jokes.Kind.TALK, Jokes.Kind.COURT, Jokes.Kind.GOSSIP, Jokes.Kind.SPILL)
+    private val PAIRS = setOf(Jokes.Kind.TALK, Jokes.Kind.COURT, Jokes.Kind.GOSSIP, Jokes.Kind.SPILL, Jokes.Kind.QUARREL)
+    private val SHORT = setOf(Jokes.Kind.TUG, Jokes.Kind.SPILL, Jokes.Kind.CROWN, Jokes.Kind.QUARREL)
     private val all = Jokes.split("один\nдва\n+ три\n+ четыре\nпять\n\nшесть\n", blocks = false)
 
     @Test fun `круг без повторов, продолжения идут подряд`() {
@@ -40,7 +41,7 @@ class JokesTest {
         val items = mutableListOf<List<Int>>()
         for (k in Jokes.Kind.entries) for (l in listOf("ru", "en")) {
             val list = Jokes.split(File("src/main/assets/jokes/${k.name.lowercase()}.$l.txt").readText(), blocks = k == Jokes.Kind.RAVEN).flatten()
-            assertTrue("$k $l", list.size >= if (k == Jokes.Kind.TUG || k == Jokes.Kind.SPILL) 16 else 39); assertEquals("$k $l", list.size, list.map(Jokes::id).toSet().size)
+            assertTrue("$k $l", list.size >= if (k in SHORT) 16 else 39); assertEquals("$k $l", list.size, list.map(Jokes::id).toSet().size)
             if (k == Jokes.Kind.SIGN) assertTrue(list.all { it.split(" | ").size == 2 })
             if (k in PAIRS) assertTrue("$k $l", list.all { it.split(" | ").size in 2..5 })
             if (k == Jokes.Kind.NEST) { items += list.map(com.vladislavvest.pumpky.ui.RavensScene::itemOf); assertEquals((0..15).toSet(), items.last().toSet()) }
