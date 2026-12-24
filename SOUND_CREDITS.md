@@ -6,7 +6,7 @@
 - `caw.wav`: «Crow Caw» by Jofae, https://freesound.org/people/Jofae/sounds/361470/ , CC0 1.0. Обрезан, смягчён и сделан тише.
 - `alarm`, `pop1`…`pop7`, `grow`, `wind1`, `wind2`, `thunder4`…`thunder6`: звуки Vestimo Studio из Pumpky для компьютера.
 - `click`, `open`, `creak`, `stomp`, `fire`, `snow`, `wings`, `owl`, `purr`, `golden`, `chime`: созданы для Pumpky.
-- `intro.ogg` (заставка): создан для Pumpky, карканье в нём из `caw.wav` (Jofae, CC0).
+- `intro.ogg` (заставка): звук Vestimo Studio из Pumpky для компьютера, сделан громче.
 
 ## Музыка
 
