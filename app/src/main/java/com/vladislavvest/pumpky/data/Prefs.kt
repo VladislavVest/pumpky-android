@@ -48,9 +48,13 @@ class Prefs(ctx: Context) {
     var petals by int("petals", if (month in 3..5) 4 else 0)
     /** Снег: сам идёт зимой, пока человек не выбрал своё. */
     var snow by int("snow", if (month == 12 || month <= 2) 5 else 0)
+    /** Искры поднимаются снизу вверх, как от костра. */
+    var sparks by int("sparks", 3)
     var rain by int("rain", 0)
     var ownBg by bool("ownBg", false)
     var cat by bool("cat", true)
+    /** Золотой кот: включается, только когда заслужен. */
+    var goldCat by bool("goldCat", true)
 
     // тыквы
     var skin by str("skin", "classic")

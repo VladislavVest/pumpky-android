@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -50,20 +51,23 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private var scareAt = -100f
     private var wakeAt = -100f
     private val calls = Taps(3)
-    private var courierAt = -1f
-    private var courierSide = 1
-    private var courier = Offset.Zero
-    private var caught = -100f
-    private var caughtAt = Offset.Zero
+    // Ворон из Crowbox. Время до него идёт, только пока поляна на экране: из меню его не пропустишь.
+    private var wait = FIRST_WAIT
+    private var flight = -1f
+    private var courierSide = if (Random.nextBoolean()) 1 else -1
+    private var courierY = 0.3f
+    private var called = false
+    private var caught = false
+    private var fall = -1f
+    private var fallFrom = Offset.Zero
+    private var frontAt = -1f
+    override val hasFlyer = true
+    override var flyer: Offset? = null
+        private set
 
     private fun away(t: Float) = t - scareAt in 0f..BACK
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
-        if (caught < courierAt && courierFlying(t) && (p - courier).getDistance() < max(70f, minR * 1.6f)) {
-            caught = t; caughtAt = courier
-            stage.sfx.caw(); stage.achieve("crowbox_hello")
-            return Hit.DONE
-        }
         if (ravens.any { (p - it.at).getDistance() < max(it.sitting.width * 0.5f, minR) }) {
             if (away(t)) stage.sfx.caw(0.5f)
             else { scare(t, stage); stage.achieve("ravens_fly") }
@@ -169,26 +173,46 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         }
     }
 
-    private fun courierFlying(t: Float) = courierAt >= 0f && t - courierAt in 0f..COURIER
+    override fun catchFlyer(t: Float, stage: Stage) {
+        if (caught || flyer == null) return
+        caught = true; fall = 0f; fallFrom = flyer!!; flyer = null
+        stage.sfx.caw(); stage.sfx.wings(); stage.achieve("crowbox_hello")
+    }
 
     override fun DrawScope.front(f: Fit, t: Float, stage: Stage) {
         swarm(t)
-        if (courierAt < 0f || courierAt - t > 200f) courierAt = t + 14f + Random.nextFloat() * 10f
-        if (t - courierAt > COURIER + 3f) { courierAt = t + 60f + Random.nextFloat() * 60f; courierSide = -courierSide }
-        val u = (t - courierAt) / COURIER
-        val k = 0.62f * f.k
-        if (u in 0f..1f) {
-            val cx = size.width * (-0.15f + 1.3f * (if (courierSide > 0) u else 1f - u))
-            val c = Offset(cx, size.height * (0.30f + 0.05f * sin(u * 9f)) - size.height * 0.06f * u)
-            courier = f.toImage(c)
-            bird(c, k, t * 10f, courierSide < 0, -4f, 1f)
-            if (caught < courierAt) card(Offset(c.x + courierSide * 66f * k, c.y + 6f * k), k, 14f * sin(t * 4f) - courierSide * 10f, 1f)
+        val dt = if (frontAt < 0f) 0f else (t - frontAt).coerceIn(0f, 0.1f)
+        frontAt = t
+        val k = 0.9f * f.k
+        if (flight < 0f) {
+            wait -= dt
+            // сначала слышно, потом видно
+            if (wait < 1.7f && !called) { called = true; stage.sfx.caw(0.9f); stage.after(650) { stage.sfx.caw(0.7f) } }
+            if (wait <= 0f) { flight = 0f; caught = false; courierY = 0.20f + Random.nextFloat() * 0.34f; stage.sfx.wings() }
+        } else {
+            flight += dt
+            val u = flight / COURIER
+            if (u >= 1f) {
+                flyer = null; flight = -1f; called = false; courierSide = -courierSide
+                // поймали — вернётся не скоро, пропустили — скоро попробует ещё раз
+                wait = if (caught) 70f + Random.nextFloat() * 50f else 14f + Random.nextFloat() * 10f
+            } else {
+                // над серединой экрана ворон зависает подольше: так его легче поймать
+                val way = u + 0.075f * sin(u * 2 * PI.toFloat())
+                val c = Offset(size.width * (-0.2f + 1.4f * (if (courierSide > 0) way else 1f - way)), size.height * (courierY + 0.035f * sin(u * 9f)))
+                if (!caught) {
+                    flyer = c
+                    val halo = 120f * k
+                    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFB45A).copy(alpha = 0.30f + 0.10f * sin(t * 5f)), Color.Transparent), c, halo), halo, c)
+                }
+                bird(c, k, t * 11f, courierSide < 0, -4f, 1f)
+                if (!caught) card(Offset(c.x + courierSide * 66f * k, c.y + 6f * k), k, 14f * sin(t * 4f) - courierSide * 10f, 1f)
+            }
         }
         // поймали: скриншот падает, кружась
-        val fall = t - caught
         if (fall in 0f..2.2f) {
-            val c = f.toScreen(caughtAt.x, caughtAt.y)
-            card(Offset(c.x + courierSide * 66f * k + 26f * k * sin(fall * 5f), c.y + (120f * fall + 260f * fall * fall) * f.k), k, 200f * fall, 1f - smooth((fall - 1.6f) / 0.6f))
+            fall += dt
+            card(Offset(fallFrom.x + courierSide * 66f * k + 26f * k * sin(fall * 5f), fallFrom.y + (120f * fall + 260f * fall * fall) * f.k), k, 200f * fall, 1f - smooth((fall - 1.6f) / 0.6f))
         }
     }
 
@@ -229,7 +253,8 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         const val OUT = 2.1f; const val HOME = 2.8f
         const val BACK = 8.5f + 4 * 0.8f + HOME
         const val WAKE = 5.6f; const val SWARM = 1.5f
-        const val COURIER = 8f
+        const val COURIER = 9.5f
+        const val FIRST_WAIT = 6f
         val NECK = Offset(592f, 628f)
         val EYES = listOf(Offset(509f, 621f), Offset(525f, 632f))
         val FLOCK = Random(5).let { r -> List(11) { i -> Extra(if (i % 3 == 2) 1100f + r.nextFloat() * 200f else -200f - r.nextFloat() * 200f, -250f + r.nextFloat() * 750f, 0.26f + r.nextFloat() * 0.3f, r.nextFloat() * 0.7f, 2.2f + r.nextFloat() * 1.4f, 14f + r.nextFloat() * 6f, if (r.nextBoolean()) 1 else -1) } }

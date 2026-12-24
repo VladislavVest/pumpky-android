@@ -6,9 +6,11 @@ import android.provider.Settings
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vladislavvest.pumpky.data.Event
+import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.GameState
 import com.vladislavvest.pumpky.data.Pumpkin
@@ -22,7 +24,8 @@ import com.vladislavvest.pumpky.notify.Notifier
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.time.LocalTime
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -60,6 +63,11 @@ class Game(private val app: PumpkyApp) {
     /** Только что удалённая тыква и её место на поляне. */
     var removed by mutableStateOf<Pair<Int, Pumpkin>?>(null); private set
 
+    /** Новые достижения, о которых ещё не рассказали. Показывает поляна, по одному. */
+    val news = mutableStateListOf<String>()
+
+    private var addedId = 0
+    private var addedAt = 0L
     private var lastPopAt = 0L
     private var combo = 0
     private var savedAt = 0L
@@ -90,12 +98,13 @@ class Game(private val app: PumpkyApp) {
         if (events.isNotEmpty()) {
             changed()
             events.forEach(::signal)
-        } else if (t - savedAt > 20_000 && w.glades.any { it.anyRunning || it.goalSince != null }) save()
+        } else if (t - savedAt > 20_000 && w.glades.any { it.anyRunning || it.goalSince != null }) { review(); save() }
     }
 
     private fun signal(e: Event) {
         val sig = e.signal
-        if (sig == Signal.HOUR) { achievementToast("hour_nonstop"); return }
+        if (sig == Signal.HOUR) { news += "hour_nonstop"; return }
+        if (sig == Signal.GOAL && world.view(e.glade).let { it.goalByWork && it.goalReached >= Feats.LONG_GOAL_MIN }) achieve("long_goal")
         if (app.foreground) app.sfx.signal(sig) else Notifier.signal(app, sig, world.view(e.glade))
         if (sig == Signal.GOAL && e.glade == world.current) fx.tryEmit(Fx.Bats)
     }
@@ -107,6 +116,7 @@ class Game(private val app: PumpkyApp) {
 
     /** После каждого изменения: сохранить, перезавести сигнал, обновить уведомление и музыку. */
     fun changed() {
+        review()
         save()
         Notifier.schedule(app, World.next(world, prefs.rules)?.let { it.at to it.signal })
         app.music.sync()
@@ -121,7 +131,7 @@ class Game(private val app: PumpkyApp) {
 
     fun onForeground(v: Boolean) {
         tick()
-        if (v) { Notifier.clearSignals(app); app.music.onForeground() }
+        if (v) { Notifier.clearSignals(app); app.music.onForeground(); award(Feats.onVisit(LocalDate.now(), System.currentTimeMillis())) }
         changed()
     }
 
@@ -225,22 +235,20 @@ class Game(private val app: PumpkyApp) {
             popped = true, doneAt = wall, stainColor = palette.random(),
             stainRot = Random.nextInt(-25, 26).toFloat(), stainScale = 0.85f + Random.nextFloat() * 0.35f,
         )
-        val before = state.stats.achieved
         edit { s0 ->
             val day = today()
-            val s = s0.copy(
+            s0.copy(
                 pumpkins = s0.pumpkins.map { if (it.id == id) done else it },
                 stats = s0.stats.change(day) { it.copy(popped = it.popped + 1) }.let { st ->
                     st.copy(golden = st.golden + if (p.golden) 1 else 0, skinPops = st.skinPops + (prefs.skin to (st.skinPops[prefs.skin] ?: 0) + 1))
                 },
             )
-            s.copy(stats = s.stats.copy(achieved = before + GameLogic.achievementsAfterPop(s, p.golden, combo, LocalTime.now().hour, day)))
         }
+        award(GameLogic.achievementsAfterPop(state, p.golden, combo, LocalDateTime.now().hour, today()) + Feats.onPop(LocalDateTime.now()))
         removed = null; undo = GameLogic.pause(p, now); undoAt = now
         app.sfx.pop(p.golden)
         fx.tryEmit(Fx.Popped(id, p.golden, combo, state.allPopped))
         if (p.golden) fx.tryEmit(Fx.Toast(tr("✨ Золотая тыква!", "✨ Golden pumpkin!")))
-        (state.stats.achieved - before).forEach(::achievementToast)
         if (state.allPopped) fx.tryEmit(Fx.Bats)
     }
 
@@ -261,6 +269,7 @@ class Game(private val app: PumpkyApp) {
             )
         }
         lastPopAt = 0; combo = 0
+        bump("undo")
         app.sfx.grow()
         fx.tryEmit(Fx.Grown(p.id))
     }
@@ -279,6 +288,7 @@ class Game(private val app: PumpkyApp) {
         }
         val id = (state.pumpkins.maxOfOrNull { it.id } ?: 0) + 1
         edit { s -> s.copy(pumpkins = s.pumpkins + fresh(id), summaryShown = false) }
+        addedId = id; addedAt = now
         app.sfx.grow()
         fx.tryEmit(Fx.Grown(id))
     }
@@ -293,6 +303,7 @@ class Game(private val app: PumpkyApp) {
         }
         edit { s -> s.copy(pumpkins = s.pumpkins.filter { it.id != id }) }
         undo = null; removed = i to GameLogic.pause(p, now); undoAt = now
+        if (id == addedId && now - addedAt < 10_000) achieve("oops")
     }
 
     /** «Вернуть» удалённую: то же место, то же время, на паузе. */
@@ -303,6 +314,7 @@ class Game(private val app: PumpkyApp) {
         // пока её не было, номер могла занять новая тыква
         val back = if (state.pumpkins.none { it.id == p.id }) p else p.copy(id = state.pumpkins.maxOf { it.id } + 1)
         edit { s -> s.copy(pumpkins = s.pumpkins.toMutableList().apply { add(i.coerceAtMost(size), back) }) }
+        bump("undo")
         app.sfx.grow()
         fx.tryEmit(Fx.Grown(back.id))
     }
@@ -364,15 +376,43 @@ class Game(private val app: PumpkyApp) {
 
     // ---------- Статистика ----------
 
-    fun achieve(key: String) {
-        if (key in state.stats.achieved) return
-        edit { it.copy(stats = it.stats.copy(achieved = it.stats.achieved + key)) }
-        achievementToast(key)
+    fun achieve(key: String) = award(setOf(key))
+
+    private fun award(keys: Set<String>) {
+        if (unlock(keys)) { review(); save() }
     }
 
-    private fun achievementToast(key: String) {
-        fx.tryEmit(Fx.Toast("🏆 " + tr("Достижение: ", "Achievement: ") + achievementText(key).first))
+    private fun unlock(keys: Set<String>): Boolean {
+        val fresh = keys - world.stats.achieved
+        if (fresh.isEmpty()) return false
+        world = world.copy(stats = world.stats.copy(achieved = world.stats.achieved + fresh))
+        news += fresh
+        return true
     }
+
+    /** Не накопилось ли на новое достижение, а за все сразу — на золотого кота. */
+    private fun review() {
+        // «Найди все секреты» зависит от других достижений, поэтому считаем, пока открывается новое
+        while (unlock(Feats.earned(world))) Unit
+        if (Feats.left(world.stats) == 0) unlock(setOf(Feats.GOLD_CAT))
+    }
+
+    /** Посчитать: погладили кота, ударила молния, нажали «Вернуть». */
+    fun bump(key: String) {
+        world = world.copy(stats = world.stats.let { it.copy(counts = it.counts + (key to it.count(key) + 1)) })
+        review(); save()
+    }
+
+    fun metGhost(name: String) {
+        world = world.copy(stats = world.stats.copy(ghosts = world.stats.ghosts + name))
+        achieve("ghost")
+        review(); save()
+    }
+
+    val goldCat: Boolean get() = Feats.GOLD_CAT in world.stats.achieved
+
+    fun newsText(key: String): String = if (key == Feats.GOLD_CAT) tr("🐈 Все достижения открыты! Золотой кот теперь твой", "🐈 All achievements unlocked! The golden cat is yours")
+    else "🏆 " + tr("Достижение: ", "Achievement: ") + achievementText(key).first
 
     fun clearStats() = edit { it.copy(stats = com.vladislavvest.pumpky.data.Stats()) }
 
@@ -397,6 +437,29 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "crowbox_hello" -> tr("Привет из Crowbox", "Hello from Crowbox") to tr("Поймай ворона со скриншотом", "Catch the raven with a screenshot")
     "mill_shadow" -> tr("Мельник дома", "The miller is home") to tr("Загляни в окно мельницы", "Peek into the mill window")
     "mill_steps" -> tr("Чьи это следы?", "Whose footprints?") to tr("Наступи на следы три раза", "Tap the footprints three times")
+    "pops100" -> tr("Первая сотня", "First hundred") to tr("Лопни 100 тыкв", "Pop 100 pumpkins")
+    "pops1000" -> tr("Тысячник", "One thousand") to tr("Лопни 1000 тыкв", "Pop 1000 pumpkins")
+    "hours100" -> tr("Марафонец", "Marathoner") to tr("100 часов в работе", "100 hours at work")
+    "early_bird" -> tr("Ранняя пташка", "Early bird") to tr("Лопни тыкву с 5 до 7 утра", "Pop a pumpkin between 5 and 7 am")
+    "streak30" -> tr("Месяц без пропусков", "A month without a miss") to tr("30 дней подряд с тыквами", "30 days in a row with pumpkins")
+    "all_glades" -> tr("Хозяин леса", "Master of the forest") to tr("Дела на всех пяти полянах", "Tasks in all five gardens")
+    "long_goal" -> tr("Цель взята", "Goal reached") to tr("Дойди до долгой цели от 20 часов", "Reach a long-term goal of 20 hours or more")
+    "ghosts6" -> tr("Коллекционер призраков", "Ghost collector") to tr("Встреть шесть разных призраков", "Meet six different ghosts")
+    "bolts50" -> tr("Громовержец", "Thunderer") to tr("Вызови 50 молний", "Call down 50 lightning bolts")
+    "pets100" -> tr("Кошатник", "Cat person") to tr("Погладь кота 100 раз", "Pet the cat 100 times")
+    "flies10" -> tr("Повелитель светлячков", "Lord of the fireflies") to tr("Поймай 10 светлячков за минуту", "Catch 10 fireflies in a minute")
+    "elements" -> tr("Все стихии", "All the elements") to tr("Дождь, снег, листья и искры сразу", "Rain, snow, leaves and sparks at once")
+    "all_secrets" -> tr("Знаток леса", "Forest expert") to tr("Найди все лесные пасхалки", "Find every easter egg in the forest")
+    "halloween" -> tr("Хеллоуин", "Halloween") to tr("Лопни тыкву 31 октября", "Pop a pumpkin on October 31")
+    "new_year" -> tr("Под бой курантов", "At the stroke of midnight") to tr("Лопни тыкву в новогоднюю ночь", "Pop a pumpkin on New Year's night")
+    "birthday" -> tr("С днём рождения, Pumpky", "Happy birthday, Pumpky") to tr("Загляни в лес 24 декабря", "Visit the forest on December 24")
+    "cat_ghost" -> tr("Не на ту напал", "Wrong cat") to tr("Кошка прогнала призрака", "The cat chased a ghost away")
+    "idle" -> tr("Бездельник", "Idler") to tr("10 минут смотреть на лес без дел", "Watch the forest for 10 minutes doing nothing")
+    "undo10" -> tr("Передумал", "Changed my mind") to tr("10 раз нажать «Вернуть»", "Tap Undo 10 times")
+    "oops" -> tr("Ой", "Oops") to tr("Удалить тыкву сразу после посадки", "Remove a pumpkin right after planting it")
+    "owl3" -> tr("Сова", "Night owl") to tr("Закрыть дело в 3 часа ночи", "Finish a task at 3 am")
+    "black_cat" -> tr("Чёрная кошка", "Black cat") to tr("Кошка прошла в пятницу 13-го", "The cat walked by on Friday the 13th")
+    "full_moon" -> tr("Полнолуние", "Full moon") to tr("Зайти в лес в настоящее полнолуние", "Visit the forest under a real full moon")
     else -> tr("Кто здесь?", "Who's there?") to tr("Найди пасхалку", "Find the easter egg")
 }
 

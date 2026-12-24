@@ -59,6 +59,7 @@ import com.vladislavvest.pumpky.Own
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.achievementText
+import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.HUT_SCENE
 import com.vladislavvest.pumpky.data.MILL_SCENE
@@ -249,6 +250,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 StepRow(tr("❄️ Снег", "❄️ Snow"), p.snow, 0..10) { p.snow = it }
                 StepRow(tr("🍂 Листики", "🍂 Leaves"), p.leaves, 0..8) { p.leaves = it }
                 StepRow(tr("🌸 Лепестки", "🌸 Petals"), p.petals, 0..8) { p.petals = it }
+                StepRow(tr("🔥 Искры", "🔥 Sparks"), p.sparks, 0..10) { p.sparks = it }
                 SliderRow(tr("🌧️ Дождь", "🌧️ Rain"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
             }
             Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
@@ -449,17 +451,30 @@ fun StatsScreen(onBack: () -> Unit) {
             track?.let { Fact(tr("Любимый трек", "Favourite track"), it) }
             skin?.let { Fact(tr("Любимый скин", "Favourite skin"), if (L.en) it.en else it.ru) }
         }
-        Section(tr("Достижения", "Achievements") + "  ${st.achieved.size}/${GameLogic.ACHIEVEMENTS.size}") {
-            GameLogic.ACHIEVEMENTS.forEach { key ->
-                val on = key in st.achieved
-                val (a, b) = achievementText(key)
-                Row(Modifier.padding(vertical = 6.dp).alpha(if (on) 1f else 0.5f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (on) "🏆" else "🔒", fontSize = 20.sp, modifier = Modifier.padding(end = 12.dp))
-                    Column {
-                        Text(a, style = MaterialTheme.typography.titleSmall, color = if (on) Pal.Gold else Pal.Text)
-                        Text(b, style = MaterialTheme.typography.bodySmall)
+        val have = Feats.ALL.count { it in st.achieved }
+        Section(tr("Достижения", "Achievements") + "  $have/${Feats.ALL.size}") {
+            if (game.goldCat) ToggleRow(tr("🐈 Золотой кот", "🐈 Golden cat"), app.prefs.goldCat, tr("Награда за все достижения", "The reward for every achievement")) { app.prefs.goldCat = it }
+            else Text(
+                tr("🐈 Открой все, и по лесу пойдёт золотой кот. Осталось: ", "🐈 Unlock them all and a golden cat will walk the forest. Left: ") + Feats.left(st) + tr(". Праздники, полнолуние и пятница 13-е не обязательны.", ". Holidays, the full moon and Friday the 13th are optional."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Feat(tr("Дела", "Tasks"), Feats.WORK)
+        Feat(tr("Лес", "Forest"), Feats.FOREST)
+        Feat(tr("Праздники", "Holidays"), Feats.HOLIDAYS)
+        val hidden = Feats.SECRET.count { it !in st.achieved }
+        Section(tr("Секреты", "Secrets") + "  ${Feats.SECRET.size - hidden}/${Feats.SECRET.size}") {
+            Feats.SECRET.filter { it in st.achieved }.forEach { FeatRow(it) }
+            if (hidden > 0) {
+                FlowRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(hidden) {
+                        Text(
+                            "???", style = MaterialTheme.typography.titleSmall, color = Pal.Muted,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x990F172A)).border(1.dp, Color(0x4094A3B8), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
                     }
                 }
+                Text(tr("Трогай всё, что видишь в лесу, и заглядывай в необычное время.", "Touch everything you see in the forest, and drop by at odd hours."), style = MaterialTheme.typography.bodySmall)
             }
         }
         if (st.days.isNotEmpty()) GhostButton(tr("🗑 Сбросить статистику", "🗑 Clear stats"), Modifier.fillMaxWidth(), color = Pal.Muted) { askClear = true }
@@ -468,6 +483,27 @@ fun StatsScreen(onBack: () -> Unit) {
         tr("Сбросить статистику?", "Clear stats?"), tr("Минуты, серия и достижения обнулятся. Вернуть их будет нельзя.", "Minutes, streak and achievements will be erased. This can't be undone."),
         tr("Сбросить", "Clear"), { askClear = false },
     ) { askClear = false; game.clearStats() }
+}
+
+@Composable
+private fun Feat(title: String, keys: List<String>) {
+    val st = PumpkyApp.instance.game.world.stats
+    Section("$title  ${keys.count { it in st.achieved }}/${keys.size}") { keys.sortedBy { it !in st.achieved }.forEach { FeatRow(it) } }
+}
+
+@Composable
+private fun FeatRow(key: String) {
+    val w = PumpkyApp.instance.game.world
+    val on = key in w.stats.achieved
+    val (a, b) = achievementText(key)
+    Row(Modifier.padding(vertical = 6.dp).alpha(if (on) 1f else 0.6f), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (on) "🏆" else "🔒", fontSize = 20.sp, modifier = Modifier.padding(end = 12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a, style = MaterialTheme.typography.titleSmall, color = if (on) Pal.Gold else Pal.Text)
+            Text(b, style = MaterialTheme.typography.bodySmall)
+        }
+        if (!on) Feats.progress(key, w)?.let { (n, of) -> Text("$n/$of", style = MaterialTheme.typography.labelMedium, color = Pal.Amber, modifier = Modifier.padding(start = 10.dp)) }
+    }
 }
 
 @Composable

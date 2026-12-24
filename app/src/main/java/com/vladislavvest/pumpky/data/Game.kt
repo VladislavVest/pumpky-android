@@ -42,7 +42,20 @@ data class Stats(
     val trackMs: Map<String, Long> = emptyMap(),
     val skinPops: Map<String, Int> = emptyMap(),
     val achieved: Set<String> = emptySet(),
+    /** Поглаживания, молнии, «Вернуть»: всё, что копится для достижений. */
+    val counts: Map<String, Int> = emptyMap(),
+    /** Какие призраки уже приходили. */
+    val ghosts: Set<String> = emptySet(),
 ) {
+    fun count(key: String): Int = counts[key] ?: 0
+
+    /** Самая длинная серия дней с тыквами за всё время. */
+    val bestStreak: Int get() {
+        var best = 0; var n = 0; var prev = Long.MIN_VALUE
+        days.filterValues { it.popped > 0 }.keys.sorted().forEach { d -> n = if (d == prev + 1) n + 1 else 1; prev = d; best = maxOf(best, n) }
+        return best
+    }
+
     val allMs: Long get() = days.values.sumOf { it.ms }
     val allPopped: Int get() = days.values.sumOf { it.popped }
 
@@ -126,10 +139,6 @@ object GameLogic {
     const val MAX = 36
     const val HOUR_MS = 3_600_000L
     const val CANDLE_MS = 25 * 60_000L
-
-    val ACHIEVEMENTS = listOf(
-        "first_pop", "ten_today", "hour_nonstop", "night_shift", "marathon", "golden", "streak7", "combo", "ghost", "hut_eyes", "hut_dance", "stairs_guest", "ravens_fly", "ravens_gaze", "crowbox_hello", "mill_shadow", "mill_steps",
-    )
 
     fun dayOf(wall: Long, zone: ZoneId): Long = Instant.ofEpochMilli(wall).atZone(zone).toLocalDate().toEpochDay()
 

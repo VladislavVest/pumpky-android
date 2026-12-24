@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.vladislavvest.pumpky.Game
 import com.vladislavvest.pumpky.PumpkyApp
+import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.data.GOLDEN_SPLAT
 import com.vladislavvest.pumpky.data.GameLogic
 import com.vladislavvest.pumpky.data.Pumpkin
@@ -131,6 +133,24 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
             }
         }
     }
+    // достижения рассказываем по очереди, после обычных подсказок
+    LaunchedEffect(toast == null, game.news.size) {
+        if (toast == null && game.news.isNotEmpty()) { delay(250); game.news.removeFirstOrNull()?.let { toast = game.newsText(it) } }
+    }
+    // «Просто лес»: экран не гаснет, пока смотришь, но не дольше, чем нужно для «Бездельника»
+    val view = LocalView.current
+    LaunchedEffect(zen) {
+        if (!zen) return@LaunchedEffect
+        view.keepScreenOn = true
+        try {
+            var idle = 0L; var total = 0L
+            while (total < Feats.IDLE_MS + 60_000) {
+                delay(1000); total += 1000
+                idle = if (!app.foreground || game.world.anyRunning) 0 else idle + 1000
+                if (idle == Feats.IDLE_MS) game.achieve("idle")
+            }
+        } finally { view.keepScreenOn = false }
+    }
     LaunchedEffect(toast) { if (toast != null) { delay(2600); toast = null } }
     LaunchedEffect(s.allPopped, s.summaryShown) {
         if (s.allPopped && !s.summaryShown) { delay(2200); game.summaryShown(); summary = true }
@@ -168,7 +188,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
 
         // «Вернуть» и подсказки
         Column(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 28.dp else 78.dp, start = 20.dp, end = 20.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 112.dp else 78.dp, start = 20.dp, end = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             toast?.let { Pill { Text(it, style = MaterialTheme.typography.labelMedium, color = Pal.Gold, textAlign = TextAlign.Center) } }

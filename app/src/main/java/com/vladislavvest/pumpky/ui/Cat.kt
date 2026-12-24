@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -42,8 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Feats
 import com.vladislavvest.pumpky.tr
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 import kotlin.random.Random
 
 /** Сколько раз котика погладили. Каждое 5–8-е поглаживание вместо сердечек — «Поддержи автора». */
@@ -73,6 +77,18 @@ private object CatSheet {
     const val LOOK = 20
 }
 
+/** Кадры с этого номера лежат в отдельном листе (cat_hiss.webp): кот шипит. */
+private const val HISS = 100
+private const val HISS_PEAK = HISS + 2
+
+/** Чёрный кот становится золотым: тени тёплые, блики яркие. */
+private val GOLD = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    0.75f, 1.35f, 0.20f, 0f, 104f,
+    0.55f, 1.15f, 0.15f, 0f, 58f,
+    0.10f, 0.35f, 0.30f, 0f, 6f,
+    0f, 0f, 0f, 1f, 0f,
+)))
+
 /** Кадр и сколько секунд его держать. */
 private typealias Shot = Pair<Int, Float>
 
@@ -88,6 +104,11 @@ private object CatActs {
     fun pause(): List<Shot> = turn + look(0.5f + Random.nextFloat() * 0.8f) + (if (Random.nextBoolean()) blink + look(0.4f) else emptyList()) +
         CatSheet.LICK.each(0.075f) + (if (Random.nextInt(3) == 0) look(0.25f) + CatSheet.LICK.each(0.07f) else emptyList()) +
         look(0.4f) + blink + look(0.3f + Random.nextFloat() * 0.5f) + back
+
+    /** Увидел призрака: повернулся, выгнул спину, шерсть дыбом, шипит, пока тот не удерёт. */
+    fun hiss(): List<Shot> = turn.map { it.first to 0.05f } + listOf(HISS to 0.07f, HISS + 1 to 0.07f, HISS_PEAK to 0.10f) +
+        List(9) { listOf(HISS + 3 to 0.055f, HISS + 4 to 0.055f) }.flatten() + listOf(HISS_PEAK to 0.5f, HISS + 1 to 0.12f, HISS to 0.12f) +
+        look(0.6f) + blink + CatSheet.LICK.each(0.075f) + back
 
     /** Погладили: сел, зажмурился, мурлычет. */
     fun purr(loops: Int, standing: Boolean): List<Shot> = (if (standing) emptyList() else turn.map { it.first to 0.045f }) + CatSheet.SIT.each(0.07f) +
@@ -111,6 +132,8 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
     val ctx = LocalContext.current
     val density = LocalDensity.current.density
     val sheet = ImageBitmap.imageResource(R.drawable.cat)
+    val hissing = ImageBitmap.imageResource(R.drawable.cat_hiss)
+    val gold = app.prefs.goldCat && app.game.goldCat
     val k = 0.46f * density // пиксель листа на экране
     val catW = CatSheet.W * k
     val left = remember { !first && Random.nextBoolean() } // идёт справа налево
@@ -123,6 +146,8 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
     val acts = remember { ArrayDeque<Shot>() }
 
     LaunchedEffect(Unit) {
+        if (Feats.blackCatDay(LocalDate.now())) app.game.achieve("black_cat")
+        var brave = false // собирается шипеть
         // одна-две остановки в пути
         val stops = ArrayDeque(if (Random.nextBoolean()) listOf(0.30f + Random.nextFloat() * 0.35f) else listOf(0.24f + Random.nextFloat() * 0.14f, 0.56f + Random.nextFloat() * 0.18f))
         var last = 0L
@@ -131,18 +156,22 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
             val dt = if (last == 0L) 0f else ((n - last) / 1e9f).coerceAtMost(0.1f)
             last = n
             time += dt
+            val seen = screen > 0f && gone > catW * 0.9f && gone < screen - catW * 0.2f
+            if (Meeting.near && !Meeting.noticed && seen && time - petAt > 3.2f) { Meeting.noticed = true; brave = true }
             if (acts.isNotEmpty()) {
                 held += dt
                 while (acts.isNotEmpty() && held >= acts.first().second) { held -= acts.first().second; acts.removeFirst() }
                 frame = acts.firstOrNull()?.first ?: 0
+                if (frame == HISS_PEAK && !Meeting.scared && Meeting.noticed) { Meeting.scared = true; app.sfx.hiss(); app.game.achieve("cat_ghost") }
                 return@withFrameNanos
             }
             held = 0f
             val lap = CatSheet.STRIDE * k
             val was = (gone / lap).toInt()
             gone += dt * lap / 1.05f
+            if (brave && (gone / lap).toInt() != was) { brave = false; gone = (gone / lap).toInt() * lap; acts += CatActs.hiss() }
             // останавливается только на целом шаге, чтобы лапы не прыгали
-            if (screen > 0f && stops.isNotEmpty() && gone > stops.first() * (screen + catW) && (gone / lap).toInt() != was) {
+            else if (screen > 0f && stops.isNotEmpty() && gone > stops.first() * (screen + catW) && (gone / lap).toInt() != was) {
                 stops.removeFirst(); gone = (gone / lap).toInt() * lap; acts += CatActs.pause()
             }
             frame = acts.firstOrNull()?.first ?: ((gone / lap % 1f) * CatSheet.STEPS).toInt() % CatSheet.STEPS
@@ -156,12 +185,13 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
         val petted = time - petAt < 3.2f
         Box(
             Modifier.align(Alignment.BottomStart).offset { IntOffset(x.toInt(), 0) }.size((catW / density).dp, (CatSheet.H * k / density).dp)
-                .clickable(remember { MutableInteractionSource() }, null, enabled = !petted) {
+                .clickable(remember { MutableInteractionSource() }, null, enabled = !petted && !Meeting.noticed) {
                     hint = CatMood.pet()
                     petAt = time
                     val standing = acts.isNotEmpty()
                     acts.clear(); acts += CatActs.purr(if (hint) 4 else 2, standing)
                     app.sfx.purr()
+                    app.game.bump("pet")
                 }
         ) {
             Canvas(Modifier.size((catW / density).dp, (CatSheet.H * k / density).dp)) {
@@ -171,9 +201,10 @@ private fun CatWalk(modifier: Modifier, first: Boolean, onGone: () -> Unit) {
                     drawCircle(Brush.radialGradient(listOf(Color(0x99000005), Color(0x4D000005), Color.Transparent), Offset(size.width * 0.52f, ground), size.width * 0.36f), size.width * 0.36f, Offset(size.width * 0.52f, ground))
                 }
                 scale(if (left) -1f else 1f, 1f, Offset(size.width / 2, 0f)) {
+                    val at = if (frame >= HISS) IntOffset((frame - HISS) * CatSheet.W, 0) else IntOffset(frame % CatSheet.COLS * CatSheet.W, frame / CatSheet.COLS * CatSheet.H)
                     drawImage(
-                        sheet, IntOffset(frame % CatSheet.COLS * CatSheet.W, frame / CatSheet.COLS * CatSheet.H), IntSize(CatSheet.W, CatSheet.H),
-                        IntOffset.Zero, IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Medium,
+                        if (frame >= HISS) hissing else sheet, at, IntSize(CatSheet.W, CatSheet.H),
+                        IntOffset.Zero, IntSize(size.width.toInt(), size.height.toInt()), colorFilter = if (gold) GOLD else null, filterQuality = FilterQuality.Medium,
                     )
                 }
             }

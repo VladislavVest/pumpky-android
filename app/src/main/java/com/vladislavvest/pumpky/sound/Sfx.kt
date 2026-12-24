@@ -27,6 +27,7 @@ class Sfx(private val app: PumpkyApp) {
     private val fireId = pool.load(app, R.raw.fire, 1)
     private val snowId = pool.load(app, R.raw.snow, 1)
     private val grow = pool.load(app, R.raw.grow, 1)
+    private val hissId = pool.load(app, R.raw.hiss, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
     private val thunders = intArrayOf(R.raw.thunder1, R.raw.thunder2, R.raw.thunder3, R.raw.thunder4, R.raw.thunder5, R.raw.thunder6).map { pool.load(app, it, 1) }
@@ -62,6 +63,7 @@ class Sfx(private val app: PumpkyApp) {
     /** Открылся раздел или другая поляна. */
     fun open() = play(openId, 0.13f)
     fun grow() = play(grow, 0.5f)
+    fun hiss() { play(hissId, 0.5f, 0.95f + (Math.random() * 0.12).toFloat()); vibrate(longArrayOf(0, 45)) }
     fun purr() = play(purr, 0.7f)
 
     /** Избушка: свет, скрип досок, шаг лапой, кто-то в темноте. */

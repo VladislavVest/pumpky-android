@@ -5,7 +5,7 @@
 - `rain.ogg`: создан для Pumpky.
 - `caw.wav`: «Crow Caw» by Jofae, https://freesound.org/people/Jofae/sounds/361470/ , CC0 1.0. Обрезан, смягчён и сделан тише.
 - `alarm`, `pop1`…`pop7`, `grow`, `wind1`, `wind2`, `thunder4`…`thunder6`: звуки Vestimo Studio из Pumpky для компьютера.
-- `click`, `open`, `creak`, `stomp`, `fire`, `snow`, `wings`, `owl`, `purr`, `golden`, `chime`: созданы для Pumpky.
+- `click`, `open`, `creak`, `stomp`, `fire`, `snow`, `wings`, `owl`, `purr`, `hiss`, `golden`, `chime`: созданы для Pumpky.
 - `intro.ogg` (заставка): фрагмент «Autumn, fall background», Pixabay, [Pixabay Content License](https://pixabay.com/service/license-summary/). Обрезан, сделан громче.
 
 ## Музыка

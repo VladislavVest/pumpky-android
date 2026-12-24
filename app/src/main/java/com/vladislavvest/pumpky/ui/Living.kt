@@ -72,6 +72,11 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     /** То, что летит перед карточками. */
     open fun DrawScope.front(f: Fit, t: Float, stage: Stage) {}
 
+    /** Бывает ли в сцене кто-то, кого ловят на лету, даже над карточками. [flyer] — где он на экране, null — сейчас не летит. */
+    open val hasFlyer = false
+    open val flyer: Offset? = null
+    open fun catchFlyer(t: Float, stage: Stage) {}
+
     protected fun bitmap(id: Int): Bitmap = BitmapFactory.decodeResource(res, id)
 
     /** Кусок картинки на гибкой сетке, верхний левый угол в ([x], [y]). */
