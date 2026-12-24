@@ -104,6 +104,7 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
     var count by rememberSaveable { mutableIntStateOf(6) }
     var sure by remember { mutableStateOf(false) }
     var gladesOpen by remember { mutableStateOf(false) }
+    if (gladesOpen) GladesDialog { gladesOpen = false }
     val several = app.game.world.glades.size > 1
     ForestScene(dim = 0f) {
         Column(
@@ -119,6 +120,10 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
                 Text(
                     tr("Сколько дел на сейчас? Каждая тыква это одно дело: сделал, лопнул.", "How many tasks for now? Each pumpkin is one task: done, popped."),
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                )
+                if (!several) Text(
+                    tr("У каждой поляны свой стиль. Нажми «＋\u00a0Поляна» сверху и создай свою.", "Every garden has its own style. Tap “＋\u00a0Garden” at the top and create yours."),
+                    style = MaterialTheme.typography.bodySmall, color = Pal.Gold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -403,7 +408,7 @@ private fun RightsDialog(onClose: () -> Unit) {
     }
 }
 
-private fun sceneName(id: String): String = when (id) {
+internal fun sceneName(id: String): String = when (id) {
     HUT_SCENE -> tr("Избушка", "Hut")
     STAIRS_SCENE -> tr("Лестница", "Stairs")
     RAVENS_SCENE -> tr("Вороны", "Ravens")

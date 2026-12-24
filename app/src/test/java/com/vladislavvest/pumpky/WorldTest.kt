@@ -104,6 +104,15 @@ class WorldTest {
         assertEquals(one, w.view()); assertEquals(sig, ev.map { it.signal })
     }
 
+    @Test fun movingKeepsEverythingButOrder() {
+        val w = World(listOf(GameState(id = 1, pumpkins = listOf(run(1))), GameState(id = 2, name = "б"), GameState(id = 4, goalMin = 30, goalSince = 0)), current = 2, alarmAt = 9 * min)
+        val m = w.move(1, 2)
+        assertEquals(listOf(2, 4, 1), m.glades.map { it.id }); assertEquals(2, m.current); assertEquals(w.alarmAt, m.alarmAt)
+        assertEquals(w.glades.toSet(), m.glades.toSet()); assertEquals("forest", m.glades.last().look)
+        assertEquals(listOf(4, 2, 1), m.move(4, 0).glades.map { it.id }); assertEquals(m, m.move(9, 0)); assertEquals(listOf(4, 1, 2), m.move(2, 99).glades.map { it.id })
+        assertEquals(5 * min, m.go(5 * min).first.view(1).pumpkins[0].ms(5 * min))
+    }
+
     @Test fun everyGladeHasItsOwnLook() {
         assertEquals(listOf("forest", "hut", "stairs", "ravens", "mill"), (1..World.MAX).map { GameState(id = it).look })
         assertEquals("mill", GameState(id = 1, scene = "mill").look)

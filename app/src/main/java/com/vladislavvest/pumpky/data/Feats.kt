@@ -24,7 +24,7 @@ object Feats {
     val HOLIDAYS = listOf("halloween", "new_year", "birthday")
     /** Пасхалки, которые можно найти в лесу в любой день. */
     val EGGS = listOf(
-        "ghost", "cat_ghost", "hut_eyes", "hut_dance", "stairs_guest", "ravens_fly", "ravens_gaze", "crowbox_hello", "mill_shadow", "mill_steps",
+        "ghost", "cat_ghost", "hut_eyes", "hut_dance", "stairs_guest", "ravens_fly", "ravens_gaze", "raven_king", "crowbox_hello", "mill_shadow", "mill_steps",
     )
     /** Пока не открыты, видны только как «???». */
     val SECRET = EGGS + listOf("idle", "undo10", "oops", "owl3", "black_cat", "full_moon", "joke667")

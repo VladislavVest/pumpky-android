@@ -71,6 +71,10 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     private var greenAt = -100f
     private var handAt = -100f
     private var handPlace = Offset(300f, 1450f)
+    /** Когда рука скроется: пока водяной шутит, она ждёт. */
+    private var handEnd = -100f
+    private var shakenAt = -100f
+    private var shakenTill = -100f
     private var tripAt = -100f
     private var trip = 0f
     private var doorAt = -100f
@@ -86,7 +90,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
 
     override val tricks = listOf(
         Trick(tr("Ведьма из трубы (поймай её пальцем)", "A witch from the chimney (catch her)")) { t, s -> brew(t, s) },
-        Trick(tr("Рука из болота", "The hand from the swamp")) { t, s -> wave(Offset(300f, 1470f), t, s) },
+        Trick(tr("Рука из болота (нажми на неё)", "The hand from the swamp (tap it)")) { t, s -> wave(Offset(300f, 1470f), t, s) },
         Trick(tr("Мухоморы: всё плывёт", "Toadstools: everything floats")) { t, s -> swim(t, s) },
         Trick(tr("Стук в дверь", "Knock on the door")) { t, s -> door(t, s) },
         Trick(tr("Записка под дверью (нажми на неё)", "A note under the door (tap it)")) { t, s -> if (!DoorNote.waiting) { DoorNote.force(); slide(t + 0.4f, s) } },
@@ -109,9 +113,32 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
 
     /** Пока рука торчит, её никто не дёргает: следующая вынырнет, когда эта уйдёт под воду. */
     private fun wave(at: Offset, t: Float, stage: Stage) {
-        if (t - handAt in 0f..HAND) return
-        handAt = t; handPlace = at
-        stage.sfx.splash(); stage.after(((HAND - 1f) * 1000).toLong()) { stage.sfx.splash() }
+        if (t in handAt..handEnd) return
+        handAt = t; handPlace = at; shakenAt = -100f; shakenTill = -100f
+        stage.sfx.splash(); sinkAt(t + HAND, t, stage)
+    }
+
+    private fun sinkAt(end: Float, t: Float, stage: Stage) {
+        handEnd = end
+        stage.after(((end - 1f - t) * 1000).toLong()) { if (handEnd == end) stage.sfx.splash() }
+    }
+
+    private fun handScale() = 0.55f + 0.45f * (handPlace.y - 1370f) / 230f
+
+    private fun onHand(p: Offset, minR: Float, t: Float): Boolean {
+        if (t !in handAt + 0.5f..handEnd - 0.9f) return false
+        val k = handScale(); val tall = hand.bmp.height * 0.87f * k
+        return p.y in handPlace.y - tall - 20f..handPlace.y + 30f && kotlin.math.abs(p.x - handPlace.x) < max(hand.bmp.width / 2f * k, minR)
+    }
+
+    /** Нажали на руку: трясётся, будто её пожали, и водяной шутит. Пока шутит, новую не начинает. */
+    private fun shake(t: Float, stage: Stage) {
+        shakenAt = t
+        stage.sfx.knock()
+        if (t < shakenTill) return
+        stage.sfx.splash(); stage.bump("hand")
+        shakenTill = t + 0.25f + speak(Jokes.next(Jokes.Kind.HAND), t + 0.25f) { it.toScreen(handPlace.x, handPlace.y - hand.bmp.height * 0.87f * handScale() - 12f) }
+        sinkAt(max(handEnd, shakenTill + 1f), t, stage)
     }
 
     /** Минуту всё плывёт. Ещё раз по мухомору — отпустило раньше. */
@@ -189,6 +216,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
             return Hit.DONE
         }
         if ((p - LAMP).getDistance() < max(52f, minR)) { lampLit = !lampLit; lampKick = t; sfx.light(); return Hit.DONE }
+        if (onHand(p, minR, t)) { shake(t, stage); return Hit.DONE }
         if (prank(p, minR, t, stage)) return Hit.DONE
         val onHouse = p.y in 200f..860f && p.x > 340f - (p.y - 200f) * 0.75f && p.x > 170f && p.x < 640f + (p.y - 200f) * 0.75f && p.x < 880f
         val onLegs = p.y in 860f..1190f && p.x in 180f..700f
@@ -342,16 +370,20 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     /** Рука болотника: выныривает, машет и уходит под воду. */
     private fun DrawScope.swampHand(f: Fit, t: Float) {
         val s = t - handAt
-        if (s !in 0f..HAND) return
-        val up = smooth(s / 1.1f) * (1f - smooth((s - HAND + 1f) / 0.9f))
-        val k = 0.55f + 0.45f * (handPlace.y - 1370f) / 230f
+        if (s < 0f || t > handEnd) return
+        val up = smooth(s / 1.1f) * (1f - smooth((t - handEnd + 1f) / 0.9f))
+        val k = handScale()
+        // от нажатия трясётся часто и сильно, потом успокаивается
+        val z = t - shakenAt
+        val jolt = if (z in 0f..1.6f) exp(-2.2f * z) * smooth(z / 0.05f) else 0f
         val w = hand.bmp.width.toFloat(); val h = hand.bmp.height.toFloat()
         val line = h * 0.87f
         fun DrawScope.arm(alpha: Float, sink: Float) = mesh(hand, f, alpha) { i ->
             val y = py[i]; val free = smooth((line - y) / line)
-            val bend = free * free * 34f * sin((s - 1f) * 5.2f) * smooth((s - 1f) / 0.4f) * (1f - smooth((s - HAND + 1.3f) / 0.4f))
+            val bend = free * free * 34f * sin((s - 1f) * 5.2f) * smooth((s - 1f) / 0.4f) * (1f - smooth((t - handEnd + 1.3f) / 0.4f)) * (1f - jolt) +
+                jolt * (free * 46f * sin(z * 41f) + free * free * 16f * sin(z * 67f))
             dx = handPlace.x + (px[i] - w / 2 + bend) * k - px[i]
-            dy = handPlace.y + (y - line + sink) * k - y
+            dy = handPlace.y + (y - line + sink + jolt * free * 20f * sin(z * 53f)) * k - y
         }
         val water = f.toScreen(0f, handPlace.y).y
         ripple(f, handPlace, (s / 1.6f) % 1f)

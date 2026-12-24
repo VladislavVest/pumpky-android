@@ -35,7 +35,8 @@ jobs:
           # до первого выпуска тестируем 0.1.0
           if [ -z "$LAST" ]; then VERSION=0.1.0; else VERSION="$(echo "$LAST" | awk -F. '{print $1"."$2"."$3+1}')"; fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "BUILD=${{ github.run_number }}" >> "$GITHUB_ENV"
+          # первые 12 сборок сделаны вручную, поэтому счёт идёт с 13: номер должен расти, иначе не встанет поверх
+          echo "BUILD=$(( ${{ github.run_number }} + 12 ))" >> "$GITHUB_ENV"
 
       - name: Unit tests
         run: ./gradlew testGithubDebugUnitTest --no-daemon

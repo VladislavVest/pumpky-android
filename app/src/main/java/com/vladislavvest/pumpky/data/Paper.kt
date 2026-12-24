@@ -65,6 +65,10 @@ data class Paper(
         "skull" -> tr("Скелет терял голову ${times(n)}. Нашлась столько же.", "The skeleton lost his head ${times(n)}. It was found just as often.")
         "owl" -> tr("Сова дала советов: $n. Помогло ей самой.", "The owl gave advice ${times(n)}. It helped her a lot.")
         "raven" -> tr("Ворона поймали ${times(n)}. Он утверждает, что поддавался.", "The raven was caught ${times(n)}. He claims he let it happen.")
+        "hand" -> tr("Водяному пожали руку ${times(n)}. Рука просохнуть не успевает.", "The swamp spirit's hand was shaken ${times(n)}. It never gets a chance to dry.")
+        "scarecrow" -> tr("Пугало чихнуло ${times(n)}. Лес хором желает здоровья.", "The scarecrow sneezed ${times(n)}. The whole forest says bless you.")
+        "king" -> tr("Вороний король издал указов: $n. Выполнены почти все.", "The raven king issued decrees ${times(n)}. Most of them were obeyed.")
+        "feather" -> tr("Поймано чёрных перьев: $n. Вороны просят вернуть, им дует.", "Black feathers were caught ${times(n)}. The ravens want them back, it's drafty.")
         "undo" -> tr("Тыквы возвращались на грядку ${times(n)}. Соскучились.", "Pumpkins came back to the patch ${times(n)}. They missed it.")
         else -> null
     }

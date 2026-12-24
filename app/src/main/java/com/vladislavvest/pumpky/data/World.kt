@@ -27,6 +27,10 @@ data class World(
     val paperBase: Map<String, Int> = emptyMap(),
 ) {
     val anyRunning: Boolean get() = glades.any { it.anyRunning }
+    fun move(id: Int, to: Int): World {
+        val g = glades.firstOrNull { it.id == id } ?: return this
+        return copy(glades = (glades - g).toMutableList().apply { add(to.coerceIn(0, size), g) })
+    }
     fun has(id: Int): Boolean = glades.any { it.id == id }
 
     /** Поляна вместе с общими данными. */

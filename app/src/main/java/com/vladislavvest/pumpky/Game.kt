@@ -194,12 +194,13 @@ class Game(private val app: PumpkyApp) {
         app.own.sync()
     }
 
-    fun addGlade(name: String) {
+    /** [scene] — какой вид выбрали, пусто — по номеру поляны. */
+    fun addGlade(name: String, scene: String = "") {
         if (world.glades.size >= World.MAX) return
         tick()
         forget()
         val id = (1..World.MAX).first { !world.has(it) }
-        world = world.copy(glades = world.glades + GameState(id = id, name = name.trim().take(20)), current = id)
+        world = world.copy(glades = world.glades + GameState(id = id, name = name.trim().take(20), scene = scene), current = id)
         changed()
         app.own.sync()
     }
@@ -208,6 +209,11 @@ class Game(private val app: PumpkyApp) {
 
     /** У каждой поляны свой вид. */
     fun setScene(id: Int, scene: String) = edit(id) { it.copy(scene = scene) }
+
+    /** Поляна [id] встаёт на место [to]. Меняется только порядок: таймеры, вид и открытая поляна те же. На диск пишет [gladesSorted]. */
+    fun moveGlade(id: Int, to: Int) { world = world.move(id, to) }
+
+    fun gladesSorted() { tick(); changed() }
 
     fun removeGlade(id: Int) {
         if (world.glades.size <= 1 || !world.has(id)) return
@@ -520,8 +526,9 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "hut_eyes" -> tr("Кто в избушке?", "Who's in the hut?") to tr("Погаси свет в окне и подожди", "Turn off the window light and wait")
     "hut_dance" -> tr("Избушка, повернись!", "Dance, little hut!") to tr("Постучи в избушку три раза", "Knock on the hut three times")
     "stairs_guest" -> tr("Гость с фонарём", "The lantern guest") to tr("Погаси все факелы на лестнице", "Put out every torch on the stairs")
-    "ravens_fly" -> tr("Кыш!", "Shoo!") to tr("Спугни стаю воронов", "Scare off the ravens")
+    "ravens_fly" -> tr("Кыш!", "Shoo!") to tr("Нажми на воронов три раза подряд", "Tap the ravens three times in a row")
     "ravens_gaze" -> tr("Он проснулся", "He woke up") to tr("Позови фигуру под деревом три раза", "Call the figure under the tree three times")
+    "raven_king" -> tr("Ваше Каркейшество", "Your Cawjesty") to tr("Выслушай указ вороньего короля", "Hear a decree from the raven king")
     "crowbox_hello" -> tr("Привет из Crowbox", "Hello from Crowbox") to tr("Поймай ворона со скриншотом", "Catch the raven with a screenshot")
     "mill_shadow" -> tr("Мельник дома", "The miller is home") to tr("Загляни в окно мельницы", "Peek into the mill window")
     "mill_steps" -> tr("Чьи это следы?", "Whose footprints?") to tr("Наступи на следы три раза", "Tap the footprints three times")
@@ -559,7 +566,8 @@ fun owlHint(key: String): String = when (key) {
     "hut_eyes" -> tr("говорят, в избушке кто-то дома, когда гаснет свет", "they say someone is home in the hut when the light goes out")
     "hut_dance" -> tr("избушке щекотно, если постучать не один раз", "the hut gets ticklish if you knock more than once")
     "stairs_guest" -> tr("на лестнице кто-то ждёт полной темноты", "someone on the stairs is waiting for full darkness")
-    "ravens_fly" -> tr("вороны сидят смирно, пока их не потревожишь", "the ravens sit still until you disturb them")
+    "ravens_fly" -> tr("вороны болтают, пока их не дёргать. А если быстро и три раза?", "the ravens chat until you bother them. What if you tap three times, fast?")
+    "raven_king" -> tr("к воронам иногда прилетает кто-то в короне. Не стесняйся, подойди", "someone wearing a crown sometimes visits the ravens. Don't be shy, say hello")
     "ravens_gaze" -> tr("под деревом с воронами кто-то дремлет. Позови его, и не один раз", "someone dozes under the ravens' tree. Call him more than once")
     "crowbox_hello" -> tr("ворон таскает чужие скриншоты. Поймай его", "a raven steals screenshots. Catch it")
     "mill_shadow" -> tr("мельница пустая, а окно горит. Загляни", "the mill is empty, yet its window glows. Take a peek")

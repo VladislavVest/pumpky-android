@@ -101,6 +101,8 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     /** Палец подержали или провели им от [from] до [to]. true — сцена ответила. */
     open fun hold(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = false
     open fun swipe(from: Offset, to: Offset, t: Float, stage: Stage): Boolean = false
+    /** Палец едет по лесу и сейчас в точке [p]. */
+    open fun trace(p: Offset, t: Float, stage: Stage) {}
     /** Когда экрана касались в последний раз. */
     var touchedAt = -1f
     open val tricks: List<Trick> = emptyList()
@@ -203,6 +205,7 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
         val home = perch ?: return false
         return owl.tap(p, home, minR, t, stage) { text, at -> speak(text, at, home::place) { f -> home.place(f) - Offset(0f, home.tall * 1.34f * f.k) } }
     }
+    protected fun owlSits(t: Float) = perch != null && owl.sits(t)
     protected fun callOwl(t: Float, stage: Stage, reading: Boolean = false) = owl.come(t, stage, reading)
     /** Согнали с места: возмущённо улетает. */
     protected fun shooOwl(t: Float, stage: Stage) = owl.leave(t, stage, angry = true)

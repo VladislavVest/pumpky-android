@@ -315,7 +315,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                     if (!c.pressed) break
                     to = c.position
                     if (!moved && (to - down.position).getDistance() > viewConfiguration.touchSlop * 1.5f) moved = true
-                    if (moved) c.consume()
+                    if (moved) {
+                        c.consume()
+                        living?.run { trace(fit(Size(size.width.toFloat(), size.height.toFloat())).toImage(to), clock(), stage) }
+                    }
                 }
                 val f = living?.fit(Size(size.width.toFloat(), size.height.toFloat()))
                 if (moved && f != null) living.swipe(f.toImage(down.position), f.toImage(to), clock(), stage)

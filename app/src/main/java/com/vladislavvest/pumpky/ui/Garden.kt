@@ -1,5 +1,10 @@
 package com.vladislavvest.pumpky.ui
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -370,6 +375,21 @@ fun GladeTabs(onMore: () -> Unit) {
     val spots = remember { HashMap<Int, Pair<Int, Int>>() }
     val shape = RoundedCornerShape(12.dp)
     val arrow = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }
+    val haptic = LocalHapticFeedback.current
+    val gap = with(LocalDensity.current) { 6.dp.toPx() }
+    val sorter = remember { Sorter(game, gap) }
+    DisposableEffect(Unit) { onDispose { sorter.drop() } }
+    // вкладку притащили к краю: ряд едет следом
+    LaunchedEffect(sorter.held) {
+        val id = sorter.held ?: return@LaunchedEffect
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            val (x, wide) = spots[id] ?: continue
+            val left = x + sorter.shift - scroll.value
+            val by = if (left < 0f) -gap else if (left + wide > scroll.viewportSize) gap else continue
+            sorter.drag(scroll.scrollBy(by))
+        }
+    }
     // открытая поляна всегда на виду
     LaunchedEffect(w.current, scroll.maxValue) {
         val (x, wide) = spots[w.current] ?: return@LaunchedEffect
@@ -381,27 +401,37 @@ fun GladeTabs(onMore: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                w.glades.forEach { g ->
+                w.glades.forEach { g -> key(g.id) {
                     val on = g.id == w.current
+                    val held = sorter.held == g.id
                     Row(
-                        Modifier.onGloballyPositioned { spots[g.id] = it.positionInParent().x.toInt() to it.size.width }.clip(shape).background(if (on) Color(0xCC5A3A1E) else Color(0xB3111727)).border(1.dp, if (on) Pal.Amber else Color(0x1FFFFFFF), shape)
+                        Modifier.zIndex(if (held) 1f else 0f).onGloballyPositioned { spots[g.id] = it.positionInParent().x.toInt() to it.size.width; sorter.measured(g.id, it.size.width) }
+                            .graphicsLayer { if (held) { translationX = sorter.shift; scaleX = 1.06f; scaleY = 1.06f } }
+                            .pointerInput(g.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); sorter.take(g.id) },
+                                    onDragEnd = { sorter.drop() }, onDragCancel = { sorter.drop() },
+                                ) { change, by -> change.consume(); sorter.drag(by.x) }
+                            }.clip(shape).background(if (on) Color(0xCC5A3A1E) else Color(0xB3111727)).border(1.dp, if (on) Pal.Amber else Color(0x1FFFFFFF), shape)
                             .clickable { if (!on) { app.sfx.open(); game.open(g.id) } }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (g.anyRunning) Text("● ", style = MaterialTheme.typography.labelSmall, color = Pal.Orange)
                         Text(game.gladeName(g), Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.labelMedium, color = if (on) Pal.Gold else Pal.Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                }
-                if (w.glades.size < com.vladislavvest.pumpky.data.World.MAX) Box(
-                    Modifier.clip(shape).background(Color(0x66111727)).border(1.dp, Color(0x66FFB142), shape).clickable { app.sfx.click(); adding = true }.semantics { contentDescription = tr("Новая поляна", "New garden") }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text(if (w.glades.size == 1) tr("＋ Поляна", "＋ Garden") else "＋", style = MaterialTheme.typography.labelMedium, color = Pal.Amber, maxLines = 1) }
+                } }
             }
             // стрелка появляется, когда с этой стороны есть ещё поляны
             if (scroll.canScrollBackward) MoreTabs("‹", tr("Поляны левее", "Gardens to the left"), Modifier.align(Alignment.CenterStart)) { move(-1) }
             if (scroll.canScrollForward) MoreTabs("›", tr("Поляны правее", "Gardens to the right"), Modifier.align(Alignment.CenterEnd)) { move(1) }
         }
-        Text("✎", fontSize = 17.sp, color = Pal.Amber, modifier = Modifier.padding(start = 4.dp).clip(shape).clickable { app.sfx.click(); onMore() }.semantics { contentDescription = tr("Настроить поляны", "Edit gardens") }.padding(horizontal = 12.dp, vertical = 8.dp))
+        // яркая и всегда на месте, за край не уезжает
+        if (w.glades.size < com.vladislavvest.pumpky.data.World.MAX) Box(
+            Modifier.padding(start = 6.dp).shadow(8.dp, shape, ambientColor = Pal.Orange, spotColor = Pal.Orange).clip(shape).background(Brush.linearGradient(listOf(Color(0xFFFFB142), Color(0xFFFF793F))))
+                .clickable { app.sfx.click(); adding = true }.semantics { contentDescription = tr("Новая поляна", "New garden") }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(if (w.glades.size > 2) "＋" else tr("＋ Поляна", "＋ Garden"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight(800), color = Color(0xFF16120E), maxLines = 1) }
+        Text("✎", fontSize = 17.sp, color = Pal.Amber, modifier = Modifier.padding(start = 2.dp).clip(shape).clickable { app.sfx.click(); onMore() }.semantics { contentDescription = tr("Настроить поляны", "Edit gardens") }.padding(horizontal = 12.dp, vertical = 8.dp))
     }
 }
 

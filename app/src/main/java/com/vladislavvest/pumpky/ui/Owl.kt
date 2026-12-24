@@ -41,6 +41,8 @@ class Owl(res: Resources) {
 
     private fun here(t: Float) = comeAt > 0f && t >= comeAt && !(goAt > 0f && t > goAt + OUT)
 
+    fun sits(t: Float) = here(t) && goAt < 0f && t > comeAt + IN
+
     fun come(t: Float, stage: Stage, read: Boolean) {
         if (here(t)) return
         comeAt = t; goAt = -100f; wokeAt = -100f; pokes = 0; reading = read

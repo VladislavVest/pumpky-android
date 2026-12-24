@@ -38,8 +38,10 @@ class JokesTest {
     @Test fun `в файлах нет пустых разделов и повторов`() {
         for (k in Jokes.Kind.entries) for (l in listOf("ru", "en")) {
             val list = Jokes.split(File("src/main/assets/jokes/${k.name.lowercase()}.$l.txt").readText(), blocks = k == Jokes.Kind.RAVEN).flatten()
-            assertTrue("$k $l", list.size >= 39); assertEquals("$k $l", list.size, list.map(Jokes::id).toSet().size)
+            assertTrue("$k $l", list.size >= if (k == Jokes.Kind.KING || k == Jokes.Kind.NEST) 14 else if (k == Jokes.Kind.TALK) 36 else 39); assertEquals("$k $l", list.size, list.map(Jokes::id).toSet().size)
             if (k == Jokes.Kind.SIGN) assertTrue(list.all { it.split(" | ").size == 2 })
+            if (k == Jokes.Kind.TALK) assertTrue(list.all { it.split(" | ").size in 2..4 })
+            if (k == Jokes.Kind.NEST) assertEquals("$l", listOf(0, 1, 4, 2, 3, 3, 0, 1, 4, 3, 2, 1, 0, 4), list.map(com.vladislavvest.pumpky.ui.RavensScene::itemOf))
             if (k == Jokes.Kind.PAPER) assertTrue(list.all { ". " in it } && list.map { it.substringBefore('.') }.toSet().size >= 3)
         }
     }

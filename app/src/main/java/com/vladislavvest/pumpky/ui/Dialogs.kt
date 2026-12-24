@@ -1,5 +1,21 @@
 package com.vladislavvest.pumpky.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import com.vladislavvest.pumpky.data.SCENES
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -138,17 +154,31 @@ fun GladesDialog(onClose: () -> Unit) {
     val w = game.world
     var editing by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf(false) }
+    val gap = with(LocalDensity.current) { 12.dp.toPx() }
+    val sorter = remember { Sorter(game, gap) }
+    DisposableEffect(Unit) { onDispose { sorter.drop() } }
     ForestDialog(onClose) {
         DialogTitle(tr("Поляны", "Gardens"))
         DialogText(tr("У каждой свои тыквы и своя цель. Таймеры идут на всех сразу.", "Each has its own pumpkins and goal. Timers run in all of them at once."))
-        w.glades.forEach { g ->
+        if (w.glades.size > 1) DialogText(tr("Чтобы поменять порядок, потяни за полоски слева.", "To change the order, drag the lines on the left."))
+        w.glades.forEach { g -> key(g.id) {
             val on = g.id == w.current
             val shape = RoundedCornerShape(14.dp)
+            val held = sorter.held == g.id
             Row(
-                Modifier.fillMaxWidth().clip(shape).background(if (on) Color(0x40FF9F43) else Color(0x990F172A)).border(1.dp, if (on) Pal.Amber else Color(0x4094A3B8), shape)
-                    .clickable { app.sfx.open(); game.open(g.id); onClose() }.padding(start = 14.dp),
+                Modifier.zIndex(if (held) 1f else 0f).onSizeChanged { sorter.measured(g.id, it.height) }.graphicsLayer { if (held) { translationY = sorter.shift; scaleX = 1.02f; scaleY = 1.02f } }
+                    .fillMaxWidth().clip(shape).background(if (on) Color(0x40FF9F43) else Color(0x990F172A)).border(1.dp, if (on) Pal.Amber else Color(0x4094A3B8), shape)
+                    .clickable { app.sfx.open(); game.open(g.id); onClose() }.padding(start = if (w.glades.size > 1) 0.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (w.glades.size > 1) Canvas(
+                    Modifier.semantics { contentDescription = tr("Передвинуть: ", "Move: ") + game.gladeName(g) }
+                        .pointerInput(g.id) { detectDragGestures(onDragStart = { sorter.take(g.id) }, onDragEnd = { sorter.drop() }, onDragCancel = { sorter.drop() }) { change, by -> change.consume(); sorter.drag(by.y) } }
+                        .size(48.dp, 52.dp),
+                ) {
+                    val half = 9.dp.toPx()
+                    for (i in -1..1) drawLine(Pal.Amber, center + Offset(-half, i * 6.dp.toPx()), center + Offset(half, i * 6.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                }
                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                     Text(game.gladeName(g), style = MaterialTheme.typography.titleSmall, color = if (on) Pal.Gold else Pal.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val run = g.pumpkins.count { it.running }
@@ -164,7 +194,7 @@ fun GladesDialog(onClose: () -> Unit) {
                     modifier = Modifier.semantics { contentDescription = tr("Изменить: ", "Edit: ") + game.gladeName(g) }.clickable { app.sfx.click(); editing = g.id }.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
-        }
+        } }
         if (w.glades.size < World.MAX) PrimaryButton(tr("＋ Новая поляна", "＋ New garden"), Modifier.fillMaxWidth()) { adding = true }
         GhostButton(tr("Закрыть", "Close"), Modifier.fillMaxWidth(), onClick = onClose)
     }
@@ -180,11 +210,18 @@ fun GladesDialog(onClose: () -> Unit) {
 @Composable
 fun AddGladeDialog(onClose: () -> Unit, onAdded: () -> Unit = onClose) {
     val app = PumpkyApp.instance
-    NameDialog(tr("Новая поляна", "New garden"), "", tr("Создать", "Create"), onClose) { onAdded(); app.game.addGlade(it); app.sfx.open() }
+    // сразу предлагаем вид, которого ещё нет
+    var scene by remember { mutableStateOf(app.game.world.glades.map { it.look }.let { used -> SCENES.firstOrNull { it !in used } ?: SCENES[0] }) }
+    NameDialog(tr("Новая поляна", "New garden"), "", tr("Создать", "Create"), onClose, extra = {
+        DialogText(tr("Выбери стиль. Потом его можно сменить в меню.", "Pick a style. You can change it later in the menu."))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SCENES.forEach { id -> SceneCard(id, Modifier.size(78.dp, 104.dp).clickable { app.sfx.click(); scene = id }.semantics { selected = id == scene }, id == scene) }
+        }
+    }) { onAdded(); app.game.addGlade(it, scene); app.sfx.open() }
 }
 
 @Composable
-private fun NameDialog(title: String, start: String, ok: String, onClose: () -> Unit, onDelete: (() -> Unit)? = null, onOk: (String) -> Unit) {
+private fun NameDialog(title: String, start: String, ok: String, onClose: () -> Unit, onDelete: (() -> Unit)? = null, extra: @Composable () -> Unit = {}, onOk: (String) -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
     var sure by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -199,6 +236,7 @@ private fun NameDialog(title: String, start: String, ok: String, onClose: () -> 
             keyboardActions = KeyboardActions(onDone = { onOk(text.text) }),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Pal.Amber, unfocusedBorderColor = Pal.PanelBorder, cursorColor = Pal.Orange),
         )
+        extra()
         PrimaryButton(ok, Modifier.fillMaxWidth()) { onOk(text.text) }
         if (onDelete != null) GhostButton(
             if (sure) tr("Удалить вместе с тыквами? Нажми ещё раз", "Delete with its pumpkins? Tap again") else tr("🗑 Удалить поляну", "🗑 Delete garden"),

@@ -9,13 +9,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.tr
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -26,18 +31,23 @@ import kotlin.random.Random
 /** Поле воронов: стая взлетает и возвращается, фигура в капюшоне просыпается, а мимо летает ворон из Crowbox. */
 class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ravens_sky, bias = 0.38f) {
     /** Ворон на своём месте. [toX], [toY] — куда улетает, [grow] — во сколько раз становится больше по пути. */
-    private inner class Raven(id: Int, val x: Float, val y: Float, val toX: Float, val toY: Float, val grow: Float) {
+    private inner class Raven(id: Int, cut: Int, val x: Float, val y: Float, val toX: Float, val toY: Float, val grow: Float) {
         val sitting = bitmap(id).asImageBitmap()
+        /** Без кусочков неба по краям: для наклонов и для чужих мест. */
+        val clean = bitmap(cut).asImageBitmap()
         val at = Offset(x + sitting.width / 2f, y + sitting.height / 2f)
         val size = sitting.width / 150f
+        /** Где он сейчас (середина картинки) и куда летит. Дома [pos] = [at]. */
+        var pos = at; var vel = Offset.Zero; var lift = 0f; var from = at
+        var settled = true
     }
 
     private val ravens = listOf(
-        Raven(R.drawable.raven1, 104f, 270f, -260f, -120f, 1.7f),
-        Raven(R.drawable.raven2, 352f, 124f, 60f, -330f, 1.5f),
-        Raven(R.drawable.raven3, 723f, 234f, 1250f, -140f, 1.6f),
-        Raven(R.drawable.raven4, 47f, 983f, -240f, 520f, 1.4f),
-        Raven(R.drawable.raven5, 706f, 1014f, 80f, 300f, 0.7f),
+        Raven(R.drawable.raven1, R.drawable.raven1_cut, 104f, 270f, -260f, -120f, 1.7f),
+        Raven(R.drawable.raven2, R.drawable.raven2_cut, 352f, 124f, 60f, -330f, 1.5f),
+        Raven(R.drawable.raven3, R.drawable.raven3_cut, 723f, 234f, 1250f, -140f, 1.6f),
+        Raven(R.drawable.raven4, R.drawable.raven4_cut, 47f, 983f, -240f, 520f, 1.4f),
+        Raven(R.drawable.raven5, R.drawable.raven5_cut, 706f, 1014f, 80f, 300f, 0.7f),
     )
     private val fly = ravenWings(res)
 
@@ -52,7 +62,62 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private var scareAt = -100f
     private var wakeAt = -100f
     private val calls = Taps(3)
+    private val shoos = Taps(3)
     override val ravenHome = true
+    /** Сова в гостях садится на большую ветку, прямо между воронами. */
+    override val perch = Perch(Offset(330f, 376f), 128f)
+
+    // болтовня
+    private var chatNo = 0
+    private var chatTill = -100f
+    private var talker = -1
+    private var talkAt = -100f
+    private var talkTill = -100f
+
+    // перо
+    private val feather by lazy { picture(R.drawable.feather) }
+    private val featherSoon = Chance(35f, 90f)
+    private var featherAt = -100f
+    private var featherX = 400f
+    private var caughtAt = -100f
+    private var caughtFor = 0f
+    private var caughtPos = Offset.Zero
+
+    // карусель
+    private var spinAt = -100f
+    private var spinTill = -100f
+    private var spinDir = 1f
+    private var spinC = CENTER
+    private val trail = ArrayList<Offset>()
+    private var trailAt = -100f
+
+    // пугало
+    private val straw by lazy { picture(R.drawable.scarecrow) }
+    private val sneeze by lazy { picture(R.drawable.scarecrow_sneeze) }
+    private val bald by lazy { picture(R.drawable.scarecrow_bald) }
+    private val hat by lazy { picture(R.drawable.scarecrow_hat) }
+    private val strawSoon = Chance(50f, 130f)
+    private var strawAt = -100f
+    private var strawTill = -100f
+    private var sneezeAt = -100f
+
+    // король
+    private val kingSit by lazy { picture(R.drawable.king_sit) }
+    private val kingCaw by lazy { picture(R.drawable.king_caw) }
+    private val kingSoon = Chance(100f, 240f)
+    private var kingAt = -100f
+    private var kingTill = -100f
+    private var decreeAt = -100f
+    private var bowAt = -100f
+
+    // гнездо
+    private val nest by lazy { picture(R.drawable.nest) }
+    private val treasures by lazy { picture(R.drawable.nest_items) }
+    private var lootAt = -100f
+    private var lootTill = -100f
+    private var loot = 0
+    private var fetchTill = -100f
+    private var frontAt = -1f
 
     // приколы
     private var sunsetAt = -100f
@@ -70,6 +135,13 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         Trick(tr("Волна ветра по траве", "A wave of wind in the grass")) { t, s -> wind(if (Random.nextBoolean()) 1f else -1f, t, s) },
         Trick(tr("Фигура оборачивается сама", "The figure turns on its own")) { t, s -> peek(t, s) },
         Trick(tr("Фигура просыпается, стая закрывает экран", "The figure wakes, ravens cover the screen")) { t, s -> wake(t, s) },
+        Trick(tr("Вороны болтают", "The ravens chat")) { t, s -> chat(Random.nextInt(4), t, s) },
+        Trick(tr("Падает перо (поймай его)", "A feather falls (catch it)")) { t, s -> drop(t, s) },
+        Trick(tr("Сова в гостях у воронов", "An owl visits the ravens")) { t, s -> callOwl(t, s) },
+        Trick(tr("Воронья карусель", "The raven carousel")) { t, s -> spin(CENTER, if (Random.nextBoolean()) 1f else -1f, t, s) },
+        Trick(tr("Пугало (нажми на него)", "The scarecrow (tap him)")) { t, s -> scarecrow(t, s) },
+        Trick(tr("Вороний король (нажми на него)", "The raven king (tap him)")) { t, s -> king(t, s) },
+        Trick(tr("Блестяшка из гнезда", "A shiny thing from the nest")) { t, s -> dig(t, s) },
     )
 
     private fun sunset(t: Float, stage: Stage) {
@@ -80,7 +152,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     /** Сколько раз нажал, столько раз он и каркнет. */
     private fun mimic(t: Float, stage: Stage) {
-        if (t < mimicAt || away(t)) return
+        if (t < mimicAt || busy(4, t)) return
         mimicked++
         stage.sfx.knock()
         val n = mimicked
@@ -130,12 +202,20 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private fun away(t: Float) = t - scareAt in 0f..BACK
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
-        if ((p - ravens[4].at).getDistance() < max(85f, minR) && !away(t)) { mimic(t, stage); return Hit.DONE }
-        if (ravens.any { (p - it.at).getDistance() < max(it.sitting.width * 0.5f, minR) }) {
+        if (kingSits(t) && p.y in 1130f..1450f && abs(p.x - KING.x) < max(105f, minR)) { decree(t, stage); return Hit.DONE }
+        if ((p - ravens[4].at).getDistance() < max(85f, minR) && !busy(4, t)) { mimic(t, stage); return Hit.DONE }
+        val who = ravens.indexOfFirst { (p - (if (away(t)) it.at else it.pos)).getDistance() < max(it.sitting.width * 0.5f, minR) }
+        if (who >= 0) {
+            // одно нажатие — болтают, три подряд — улетают всей стаей
+            val shoo = shoos.hit(t)
             if (away(t)) stage.sfx.caw(0.5f)
-            else { scare(t, stage); stage.achieve("ravens_fly") }
+            else if (shoo) { scare(t, stage); stage.achieve("ravens_fly") }
+            else if (busy(who, t)) stage.sfx.caw(0.5f)
+            else chat(who, t, stage)
             return Hit.DONE
         }
+        if (strawUp(t) > 0.9f && p.y in 1070f..STRAW.y && abs(p.x - STRAW.x) < max(if (p.y < 1290f) 150f else 100f, minR)) { achoo(t, stage); return Hit.DONE }
+        if (hypot((p.x - NEST.x) / 80f, (p.y - NEST.y + 60f) / 66f) < max(1f, minR / 70f)) { dig(t, stage); return Hit.DONE }
         val figure = p.y in 545f..1060f && p.x in (if (p.y < 760f) 480f else 410f)..665f
         if (figure) {
             if (t - wakeAt in 0f..WAKE) return Hit.DONE
@@ -148,10 +228,318 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     }
 
     private fun scare(t: Float, stage: Stage) {
-        scareAt = t
+        ravens.forEach { it.from = it.pos; it.settled = false }
+        scareAt = t; spinTill = min(spinTill, t); chatNo++; chatTill = t; talkTill = t
         stage.sfx.caw(); stage.sfx.wings()
+        stage.after(1_200) { drop(t + 1.2f, stage) }
         stage.after(420) { stage.sfx.caw(0.7f) }
         stage.after(900) { stage.sfx.caw(0.45f) }
+    }
+
+    /** Ворон [i] сейчас не на своей ветке. */
+    private fun busy(i: Int, t: Float) = away(t) || t < spinTill || !ravens[i].settled || ravens[i].pos != ravens[i].at
+
+    // ---------- Болтовня ----------
+
+    private fun chat(who: Int, t: Float, stage: Stage) {
+        if (t < chatTill || busy(who, t)) return
+        val lines = Jokes.next(Jokes.Kind.TALK).split(" | ")
+        val no = ++chatNo
+        val pair = intArrayOf(who, MATES[who])
+        chatTill = t + lines.sumOf { (Jokes.seconds(it) + PAUSE).toDouble() }.toFloat()
+        fun say(k: Int, now: Float) {
+            if (no != chatNo || k > lines.lastIndex) return
+            val r = ravens[pair[k % 2]]
+            val secs = speak(lines[k], now, { it.toScreen(r.pos.x, r.pos.y + r.sitting.height / 2f) }) { it.toScreen(r.pos.x, r.pos.y - r.sitting.height / 2f - 26f) }
+            talker = pair[k % 2]; talkAt = now; talkTill = now + min(secs * 0.6f, 2.4f)
+            stage.sfx.caw(0.35f)
+            stage.after(((secs + PAUSE) * 1000).toLong()) { say(k + 1, now + secs + PAUSE) }
+        }
+        say(0, t)
+    }
+
+    // ---------- Перо ----------
+
+    private fun drop(t: Float, stage: Stage) {
+        if (t - featherAt in 0f..FALL || t - caughtAt in 0f..caughtFor) return
+        featherAt = t; featherX = 240f + 380f * Random.nextFloat()
+        stage.sfx.whisper()
+    }
+
+    private fun featherPlace(t: Float): Offset { val s = t - featherAt; return Offset(featherX + 85f * sin(s * 1.35f), -90f + 1650f * s / FALL - 34f * abs(cos(s * 1.35f))) }
+
+    override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
+        if (t - featherAt !in 0f..FALL || (p - featherPlace(t)).getDistance() > max(80f, minR * 1.5f)) return false
+        val at = featherPlace(t)
+        caughtPos = Offset(at.x.coerceIn(200f, 700f), at.y.coerceIn(260f, 1400f)); featherAt = -100f; caughtAt = t
+        stage.sfx.firefly(); stage.bump("feather")
+        // на пере пишут коротко, и слова «записка» и «дверь» тут не к месту
+        caughtFor = 0.5f + speak(Jokes.next(Jokes.Kind.NOTE) { j -> NOT_HERE.none { it in j.lowercase() } }, t + 0.3f, { it.toScreen(caughtPos.x, caughtPos.y + 50f) }) { it.toScreen(caughtPos.x, caughtPos.y - 74f) }
+        return true
+    }
+
+    // ---------- Карусель ----------
+
+    private fun spin(c: Offset, dir: Float, t: Float, stage: Stage) {
+        if (away(t) || t < spinTill) return
+        spinC = Offset(c.x.coerceIn(300f, 620f), c.y.coerceIn(260f, 760f)); spinDir = dir; spinAt = t; spinTill = t + SPIN
+        chatNo++; chatTill = t; talkTill = t
+        stage.sfx.caw(); stage.sfx.wings()
+        stage.after(1_100) { stage.sfx.caw(0.6f) }; stage.after(2_600) { stage.sfx.wings() }; stage.after(4_200) { stage.sfx.caw(0.5f) }
+    }
+
+    /** Палец рисует круги: считаем, на сколько он повернул. Полный круг — и стая летит за ним. */
+    override fun trace(p: Offset, t: Float, stage: Stage) {
+        if (t - trailAt > 0.35f) trail.clear()
+        trailAt = t
+        if (trail.isEmpty() || (p - trail.last()).getDistance() > 16f) trail += p
+        if (trail.size > 90) trail.removeAt(0)
+        if (t < spinTill) {
+            // стая держится за пальцем и кружится, пока он кружит
+            spinC += (Offset(p.x.coerceIn(300f, 620f), p.y.coerceIn(260f, 760f)) - spinC) * 0.05f
+            spinTill = min(max(spinTill, t + 2.6f), spinAt + 22f)
+            return
+        }
+        if (p.y > 1050f || trail.size < 8) return
+        var turn = 0f
+        for (i in 2..trail.lastIndex) {
+            val a = trail[i - 1] - trail[i - 2]; val b = trail[i] - trail[i - 1]
+            turn += atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+        }
+        val wide = trail.maxOf { it.x } - trail.minOf { it.x }
+        if (abs(turn) < 5.6f || wide < 70f) return
+        spin(Offset(trail.map { it.x }.average().toFloat(), trail.map { it.y }.average().toFloat()), if (turn > 0) 1f else -1f, t, stage)
+        trail.clear()
+    }
+
+    private fun orbit(angle: Float, k: Float) = spinC + Offset(cos(angle) * 225f * k, sin(angle) * 105f * k)
+
+    // ---------- Пугало ----------
+
+    private fun scarecrow(t: Float, stage: Stage) {
+        if (t in strawAt..strawTill) return
+        strawAt = t; strawTill = t + 34f; sneezeAt = -100f
+        stage.sfx.rustle(); stage.after(500) { stage.sfx.creak() }; stage.after(1_700) { stage.sfx.caw(0.5f) }
+    }
+
+    private fun strawUp(t: Float) = if (t in strawAt..strawTill) smooth((t - strawAt) / 1.3f) * (1f - smooth((t - strawTill + 1.2f) / 1.1f)) else 0f
+
+    private fun achoo(t: Float, stage: Stage) {
+        if (t - sneezeAt in 0f..SNEEZE) return
+        sneezeAt = t; strawTill = max(strawTill, t + SNEEZE + 5f)
+        stage.sfx.creak()
+        stage.after((INHALE * 1000).toLong()) { stage.sfx.snort(); stage.sfx.gust(1f); stage.sfx.wings(); stage.bump("scarecrow") }
+        stage.after(((INHALE + 0.3f) * 1000).toLong()) { stage.sfx.caw(0.8f) }
+        speak(SNEEZES.random().let { tr(it.first, it.second) }, t + INHALE) { it.toScreen(STRAW.x + 20f, 1052f) }
+        stage.after(3_300) { stage.sfx.wings() }; stage.after(5_500) { stage.sfx.rustle() }
+    }
+
+    /** Напугались чиха или пугало уже прячется: с рук улетают. */
+    private fun onArms(t: Float) = t - strawAt > 1.5f && t < strawTill - 1.4f && !(t - sneezeAt in INHALE..SNEEZE + 1.5f)
+
+    private fun DrawScope.scarecrow(f: Fit, t: Float) {
+        val up = strawUp(t)
+        if (up <= 0f) return
+        val s = t - sneezeAt
+        val sneezing = s in INHALE..INHALE + 1.1f
+        val gulp = if (s in 0f..INHALE) smooth(s / INHALE) else 0f
+        val shake = if (s in INHALE..INHALE + 0.8f) (1f - (s - INHALE) / 0.8f) else 0f
+        val turn = 1.3f * sin(t * 1.1f) - 6f * gulp + shake * (11f + 3f * sin(t * 45f))
+        val ground = f.toScreen(0f, STRAW.y).y
+        clipRect(0f, 0f, size.width, ground) {
+            sprite(if (sneezing) sneeze else if (s in 0f..CARRIED) (if (s < INHALE) straw else bald) else straw, f, STRAW.x - 8f, STRAW.y + 6f + (1f - up) * 440f, STRAW_W, turn = turn, tint = DUSK, high = 1f + 0.05f * gulp - 0.04f * shake)
+        }
+        // трава перед ним
+        val foot = f.toScreen(STRAW.x, STRAW.y + 12f)
+        for (i in 0 until 34) {
+            val x = (i - 16.5f) * 5.2f + 4f * sin(i * 5.1f); val h = (44f + 34f * abs(sin(i * 2.3f))) * smooth(up * 2f)
+            val lean = 9f * sin(i * 1.7f) + 5f * sin(t * 1.6f + i * 0.4f)
+            val a = Offset(foot.x + x * f.k, foot.y + 5f * f.k * sin(i * 3.3f))
+            drawLine(BLADES[i % BLADES.size], a, a + Offset(lean * f.k, -h * f.k), (2.2f + 1.3f * abs(sin(i * 1.3f))) * f.k, StrokeCap.Round)
+        }
+        hatFlight(f, t, s)
+    }
+
+    /** Шляпа слетает от чиха, а ворон приносит её обратно. */
+    private fun DrawScope.hatFlight(f: Fit, t: Float, s: Float) {
+        if (s !in INHALE..CARRIED + 1.6f) return
+        val head = Offset(STRAW.x - 5f, 1176f); val land = Offset(STRAW.x - 95f, 1512f)
+        val u = ((s - INHALE) / 1.5f).coerceIn(0f, 1f)
+        val back = smooth((s - PICKED) / (CARRIED - PICKED))
+        val at = if (s < PICKED) Offset(head.x + (land.x - head.x) * u, head.y + (land.y - head.y) * u * u - 330f * u * (1f - u))
+        else Offset(land.x + (head.x - land.x) * back, land.y + (head.y - land.y) * back - 60f * sin(back * PI.toFloat()))
+        if (s < CARRIED) sprite(hat, f, at.x, at.y, 194f, turn = if (s < PICKED) -340f * u * (2f - u) - 20f * u else 4f * sin(t * 6f), tint = DUSK)
+        // подлетает справа, несёт, улетает вверх
+        if (s > PICKED - 1.1f) {
+            val top = Offset(0f, -170f)
+            val far = Offset(1080f, 900f)
+            val c = when {
+                s < PICKED -> { val k = 1f - smooth((s - PICKED + 1.1f) / 1.1f); land + top + (far - land) * k }
+                s < CARRIED -> at + top
+                else -> { val k = (s - CARRIED) / 1.6f; head + top + (Offset(-260f, 500f) - head) * k * k }
+            }
+            bird(f.toScreen(c.x, c.y), 0.95f * f.k, t * 15f, s < PICKED || s > CARRIED, -4f, 1f)
+        }
+    }
+
+    // ---------- Король ----------
+
+    private fun king(t: Float, stage: Stage) {
+        if (t in kingAt..kingTill) return
+        kingAt = t; kingTill = t + 42f; decreeAt = -100f; bowAt = t + GLIDE + 0.5f
+        stage.sfx.wings(); stage.after(1_200) { stage.sfx.wings() }
+        stage.after(((GLIDE + 0.5f) * 1000).toLong()) { stage.sfx.caw(0.6f) }
+        stage.after(((kingTill - GLIDE - t) * 1000).toLong()) { stage.sfx.wings() }
+    }
+
+    private fun kingSits(t: Float) = t > kingAt + GLIDE && t < kingTill - GLIDE
+
+    private fun decree(t: Float, stage: Stage) {
+        if (t - decreeAt in 0f..2.2f) return
+        decreeAt = t; bowAt = t + 0.7f
+        stage.sfx.caw(1f); stage.bump("king")
+        speak(Jokes.next(Jokes.Kind.KING), t + 0.25f) { it.toScreen(KING.x, 1122f) }
+        stage.after(800) { stage.sfx.gold(); stage.achieve("raven_king") }
+    }
+
+    private fun DrawScope.king(f: Fit, t: Float) {
+        if (t !in kingAt..kingTill) return
+        val into = (t - kingAt) / GLIDE; val out = (t - kingTill + GLIDE) / GLIDE
+        if (into < 1f || out > 0f) {
+            // планирует из-за края и так же уходит
+            val u = if (into < 1f) (1f - into) * (1f - into) else out * out
+            val far = if (into < 1f) Offset(1130f, 420f) else Offset(-240f, 260f)
+            val beat = sin(t * 9f)
+            sprite(kingCaw, f, KING.x + (far.x - KING.x) * u, KING.y + 14f + (far.y - KING.y) * u - 40f * sin(min(1f, u) * PI.toFloat()), KING_W * 1.41f * (1f + 0.05f * beat), flip = true, turn = 8f * u * beat, tint = DUSK, high = 1f - 0.07f * beat)
+            return
+        }
+        val foot = f.toScreen(KING.x, KING.y)
+        drawOval(Color.Black.copy(alpha = 0.35f), Offset(foot.x - 62f * f.k, foot.y - 8f * f.k), Size(124f * f.k, 20f * f.k))
+        val s = t - decreeAt
+        if (s in 0f..1.7f) {
+            val puff = sin((s / 1.7f) * PI.toFloat())
+            sprite(kingCaw, f, KING.x - 6f, KING.y + 14f, KING_W * 1.41f, turn = -3f * puff + 0.8f * sin(t * 38f), tint = DUSK, high = 1f + 0.05f * puff)
+        } else sprite(kingSit, f, KING.x - 25f, KING.y + 20f, KING_W, turn = 1.2f * sin(t * 0.9f), tint = DUSK, high = 1f + 0.012f * sin(t * 2.2f))
+    }
+
+    // ---------- Гнездо ----------
+
+    private fun dig(t: Float, stage: Stage) {
+        if (t < lootTill) return
+        val joke = Jokes.next(Jokes.Kind.NEST)
+        val help = !busy(1, t)
+        val wait = if (help) { fetchTill = t + 9f; chatNo++; chatTill = t; talkTill = t; stage.sfx.wings(); 1.35f } else 0.15f
+        loot = itemOf(joke); lootAt = t + wait
+        lootTill = lootAt + 0.3f + speak(joke, lootAt + 0.3f, { it.toScreen(NEST.x, NEST.y + 14f) }) { it.toScreen(NEST.x, NEST.y - 218f) }
+        if (help) fetchTill = lootTill
+        stage.after((wait * 1000).toLong()) { stage.sfx.rustle(); stage.sfx.light(); stage.bump("nest") }
+    }
+
+    private fun DrawScope.nest(f: Fit, t: Float) {
+        val s = t - lootAt
+        if (s >= 0f && t < lootTill) {
+            val up = smooth(s / 0.45f) * (1f - smooth((t - lootTill + 0.4f) / 0.4f))
+            val c = f.toScreen(NEST.x, NEST.y - 60f - 105f * up)
+            val r = 74f * f.k * up
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFD36B).copy(alpha = 0.42f * up), Color(0xFFFF9F43).copy(alpha = 0.12f * up), Color.Transparent), c, max(r, 1f)), max(r, 1f), c)
+            val d = 78f * f.k * (0.6f + 0.4f * up)
+            rotate(9f * sin(t * 2.6f), c) { drawImage(treasures, IntOffset(loot * 150, 0), IntSize(150, 150), IntOffset((c.x - d / 2).toInt(), (c.y - d / 2).toInt()), IntSize(d.toInt(), d.toInt())) }
+        }
+        sprite(nest, f, NEST.x, NEST.y, 150f, turn = if (s in 0f..0.6f) 4f * sin(s * 30f) * (1f - s / 0.6f) else 0f, tint = DUSK)
+        // блестит, чтобы захотелось нажать
+        val g = (t * 0.45f) % 1f
+        if (g < 0.22f) {
+            val c = f.toScreen(NEST.x - 34f, NEST.y - 92f); val a = sin(g / 0.22f * PI.toFloat()); val l = 13f * f.k * a
+            for (v in listOf(Offset(l, 0f), Offset(0f, l))) drawLine(Color(0xFFFFF2C4).copy(alpha = 0.85f * a), c - v, c + v, 1.6f * f.k, StrokeCap.Round)
+        }
+    }
+
+    // ---------- Кто где сидит ----------
+
+    /** Куда ворону [i] сейчас надо. */
+    private fun goal(i: Int, t: Float): Offset {
+        val r = ravens[i]
+        val half = r.sitting.height / 2f
+        return when {
+            t < spinTill -> orbit(spinDir * (t - spinAt) * 2.1f + i * 1.2566f, 1f + 0.12f * sin(i * 2f))
+            i == 1 && t < fetchTill -> Offset(NEST.x - 78f, NEST.y - 74f - half + 8f)
+            (i == 0 || i == 3) && onArms(t) -> { val side = if (i == 0) 1f else -1f; Offset(STRAW.x + side * 118f, 1216f - half + 6f - side * 2.7f * sin(t * 1.1f)) }
+            else -> r.at
+        }
+    }
+
+    private fun fly(i: Int, t: Float, dt: Float) {
+        val r = ravens[i]; val to = goal(i, t)
+        val left = to - r.pos; val far = left.getDistance()
+        val spinning = t < spinTill
+        if (!spinning && far < (if (r.settled) 9f else 4f)) { r.pos = to; r.vel = Offset.Zero; r.lift = 0f; r.settled = true; return }
+        r.settled = false
+        val top = if (spinning) 760f else 480f
+        val want = (left * (if (spinning) 4f else 2.4f)).let { v -> v.getDistance().let { if (it > top) v * (top / it) else v } }
+        r.vel += (want - r.vel) * min(1f, dt * 6f)
+        r.pos += r.vel * dt
+        r.lift += ((if (spinning) 0f else min(70f, far * 0.22f)) - r.lift) * min(1f, dt * 4f)
+    }
+
+    private fun DrawScope.raven(i: Int, f: Fit, t: Float) {
+        val b = ravens[i]
+        if (!b.settled) {
+            val near = if (t < spinTill) 1f + 0.25f * (b.pos.y - spinC.y) / 105f else 1f
+            bird(f.toScreen(b.pos.x, b.pos.y - b.lift), max(b.size * near, 0.62f) * f.k, t * 14f + i * 2.3f, b.vel.x < 0f, (-b.vel.y * 0.04f).coerceIn(-14f, 14f), 1f)
+            return
+        }
+        // смотрит ли картинка вправо
+        val right = i != 2 && i != 4
+        val home = b.pos == b.at
+        val owl = home && owlSits(t)
+        val lootFace = i == 1 && !home
+        var flip = false; var turn = 0f; var high = 1f
+        if (owl && i == 1) flip = true
+        val face = if (right != flip) 1f else -1f
+        // косится на сову: вытянет шею, подастся к ней и обратно
+        if (owl) { val q = (t * 0.33f + i * 0.37f) % 1f; if (q < 0.4f) { val a = sin(q / 0.4f * PI.toFloat()); turn += face * 9f * a; high += 0.06f * a } }
+        // передразнивает: на каждом «кар» вытягивается
+        val m = if (i == 4 && t < mimicAt) ((t - (mimicAt - mimicCount * CAW)) % CAW) / 0.35f else -1f
+        if (m in 0f..1f) { val a = sin(m * PI.toFloat()); turn -= face * 7f * a; high += 0.16f * a }
+        if (talker == i && t in talkAt..talkTill) { val a = abs(sin((t - talkAt) * 6.5f)); turn -= face * 5f * a; high += 0.09f * a }
+        // король прилетел: два поклона
+        val k = t - bowAt - i * 0.09f
+        if (k in 0f..2f) { val a = abs(sin(k * PI.toFloat())); turn += face * 27f * a; high -= 0.08f * a }
+        if (lootFace && t > lootAt && t < lootAt + 0.5f) turn += face * 30f * sin((t - lootAt) / 0.5f * PI.toFloat())
+        if (home && !flip && turn == 0f && high == 1f) place(b.sitting, f, b.x, b.y)
+        else sprite(b.clean, f, b.pos.x, b.pos.y + b.sitting.height / 2f, b.sitting.width.toFloat(), flip = flip, turn = turn, high = high)
+    }
+
+    /** Вместе с пятью кружат и те, кто прилетел из-за леса. */
+    private fun DrawScope.carousel(f: Fit, t: Float) {
+        val s = t - spinAt
+        if (s < 0f || t > spinTill + 1.6f) return
+        val here = smooth(s / 1.8f) * (1f - smooth((t - spinTill) / 1.6f))
+        for (i in 0 until 12) {
+            val k = 0.55f + 0.95f * ((i * 0.618034f) % 1f)
+            val w = spinDir * s * (2.7f - 0.9f * k) + i * 2.4f
+            val o = orbit(w, k); val out = spinC + (o - spinC) * (1f + 3.2f * (1f - here))
+            val deep = sin(w)
+            bird(f.toScreen(out.x, out.y - 26f * sin(i * 1.9f)), (0.42f + 0.16f * deep) * f.k, t * 15f + i, spinDir * deep > 0f, 0f, min(1f, here * 3f))
+        }
+    }
+
+    private fun DrawScope.feather(f: Fit, t: Float) {
+        val s = t - featherAt; val c = t - caughtAt
+        val at: Offset; val turn: Float; val a: Float
+        if (s in 0f..FALL) { 
+            at = featherPlace(t); turn = 62f + 34f * cos(s * 1.35f); a = 1f - smooth((s - FALL + 1f) / 1f)
+            // слабый отсвет, чтобы чёрное перо не терялось на тёмном
+            val o = f.toScreen(at.x, at.y); val r = 80f * f.k
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFB27A).copy(alpha = 0.22f * a), Color.Transparent), o, r), r, o)
+        }
+        else if (c in 0f..caughtFor) {
+            at = caughtPos + Offset(0f, 5f * sin(t * 2f)); turn = 62f + 8f * sin(t * 1.7f); a = 1f - smooth((c - caughtFor + 0.5f) / 0.5f)
+            val o = f.toScreen(at.x, at.y); val r = 105f * f.k
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFC46B).copy(alpha = 0.4f * a), Color.Transparent), o, r), r, o)
+        } else return
+        val o = f.toScreen(at.x, at.y); val w = 52f * f.k; val h = w * feather.height / feather.width
+        rotate(turn, o) { drawImage(feather, dstOffset = IntOffset((o.x - w / 2).toInt(), (o.y - h / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()), alpha = a) }
     }
 
     override fun DrawScope.draw(f: Fit, t: Float, dt: Float) {
@@ -197,20 +585,18 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         val shown = max(up, quiet)
         if (shown > 0.35f) gaze(f, t, ((shown - 0.35f) / 0.45f).coerceIn(0f, 1f), c, s)
 
+        nest(f, t)
+        king(f, t)
+        scarecrow(f, t)
         val since = t - scareAt
+        if (since !in 0f..BACK) carousel(f, t)
         ravens.forEachIndexed { i, b ->
             val out = since - 0.05f - i * 0.09f
             val back = since - 8.5f - i * 0.8f
             when {
-                since !in 0f..BACK || out < 0f || back > HOME -> {
-                    // передразнивает: на каждом «кар» вытягивается
-                    val m = if (i == 4 && t < mimicAt) ((t - (mimicAt - mimicCount * CAW)) % CAW) / 0.35f else -1f
-                    val up = if (m in 0f..1f) sin(m * PI.toFloat()) else 0f
-                    if (up > 0f) sprite(b.sitting, f, b.at.x, b.y + b.sitting.height, b.sitting.width * (1f - 0.04f * up), turn = -7f * up, high = 1f + 0.16f * up)
-                    else place(b.sitting, f, b.x, b.y)
-                }
+                since !in 0f..BACK || out < 0f || back > HOME -> { if (out >= 0f || since !in 0f..BACK) fly(i, t, dt); raven(i, f, t) }
                 out < OUT -> { val u = out / OUT; path(b, f, u * u * (1.6f - 0.6f * u), t, i, true) }
-                back > 0f -> { val u = 1f - back / HOME; path(b, f, u * u, t, i, false) }
+                back > 0f -> { b.pos = b.at; b.vel = Offset.Zero; b.lift = 0f; b.settled = true; val u = 1f - back / HOME; path(b, f, u * u, t, i, false) }
             }
         }
         // вместе с ними срываются те, кого за ветвями не было видно
@@ -221,6 +607,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
                 bird(f.toScreen(x, y), b.size * (0.7f + 0.8f * u) * f.k, t * b.flap + i, b.x < 640f, -8f, smooth(u / 0.08f))
             }
         }
+        feather(f, t)
         night(f, t)
     }
 
@@ -242,8 +629,9 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
 
     /** Полёт от ветки до края и обратно: [u] 0 — сидит, 1 — скрылся. */
     private fun DrawScope.path(b: Raven, f: Fit, u: Float, t: Float, i: Int, leaving: Boolean) {
-        val x = b.at.x + (b.toX - b.at.x) * u
-        val y = b.at.y + (b.toY - b.at.y) * u - 90f * sin(min(1f, u * 1.4f) * 3.1416f) * b.size
+        val a = if (leaving) b.from else b.at
+        val x = a.x + (b.toX - a.x) * u
+        val y = a.y + (b.toY - a.y) * u - 90f * sin(min(1f, u * 1.4f) * 3.1416f) * b.size
         val left = (b.toX < b.at.x) == leaving
         // перед самой веткой парит, расправив крылья
         val phase = if (!leaving && u < 0.02f) 2f else t * (if (leaving) 17f else 12f) + i * 2.3f
@@ -269,6 +657,11 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     }
 
     override fun DrawScope.front(f: Fit, t: Float, stage: Stage) {
+        // гости приходят сами
+        val d = (t - frontAt).coerceIn(0f, 0.1f); frontAt = t
+        if (featherSoon.due(d)) drop(t, stage)
+        if (strawSoon.due(d)) scarecrow(t, stage)
+        if (kingSoon.due(d)) king(t, stage)
         swarm(t)
     }
 
@@ -288,9 +681,40 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         }
     }
 
-    private class Extra(val x: Float, val y: Float, val size: Float, val delay: Float, val dur: Float, val flap: Float, val side: Int)
+    internal class Extra(val x: Float, val y: Float, val size: Float, val delay: Float, val dur: Float, val flap: Float, val side: Int)
 
-    private companion object {
+    companion object {
+        /** Что достали: ложка, ключ, кольцо, монета, носок. Порядок как в nest_items.webp. */
+        fun itemOf(joke: String): Int = joke.lowercase().let { j ->
+            when {
+                "носок" in j || "sock" in j -> 4
+                "кольц" in j || "колеч" in j || Regex("\\bring\\b") in j -> 2
+                "монет" in j || "coin" in j -> 3
+                "ключ" in j || "key" in j -> 1
+                else -> 0
+            }
+        }
+
+        private const val PAUSE = 0.25f
+        private const val FALL = 13f
+        private const val SPIN = 8.5f
+        private const val INHALE = 0.6f; private const val PICKED = 3.9f; private const val CARRIED = 5.4f; private const val SNEEZE = 7f
+        private const val GLIDE = 2.4f
+        private const val STRAW_W = 404f; private const val KING_W = 205f
+        private val CENTER = Offset(400f, 490f)
+        private val STRAW = Offset(290f, 1500f)
+        private val KING = Offset(590f, 1424f)
+        private val NEST = Offset(548f, 412f)
+        /** Кто кому отвечает. */
+        private val MATES = intArrayOf(1, 0, 1, 4, 3)
+        private val NOT_HERE = listOf("запис", "двер", "note", "door", "стёрл", "smudge")
+        private val BLADES = listOf(Color(0xFF3A241C), Color(0xFF5A3A28), Color(0xFF2C1A17), Color(0xFF70492F), Color(0xFF452B20))
+        private val SNEEZES = listOf(
+            "А-а-апчхи! Сено в носу" to "Aah-choo! Hay up my nose",
+            "Апчхи! Ой, шляпа!" to "Achoo! Oh no, my hat!",
+            "Апчхи! Простите, вороны" to "Achoo! Sorry, ravens",
+            "А-апчхи! Аллергия на перья" to "Aah-choo! I'm allergic to feathers",
+        )
         const val FRAME = 200
         const val OUT = 2.1f; const val HOME = 2.8f
         const val BACK = 8.5f + 4 * 0.8f + HOME
@@ -301,10 +725,10 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         const val PEEK = 6.5f
         val SUN = Offset(256f, 898f)
         val ROCKS = arrayOf(floatArrayOf(690f, 1575f, 235f, 140f), floatArrayOf(575f, 1348f, 115f, 85f), floatArrayOf(800f, 1300f, 135f, 200f), floatArrayOf(345f, 1139f, 115f, 45f))
-        val LURKERS = Random(12).let { r -> List(15) { i -> Extra(110f + 720f * ((i * 0.618034f + 0.2f) % 1f), 1110f + i * 34f + r.nextFloat() * 20f, 0.55f + i / 15f * 0.8f, r.nextFloat(), r.nextFloat() * 1.8f, 0f, 1) } }
+        private val LURKERS = Random(12).let { r -> List(15) { i -> Extra(110f + 720f * ((i * 0.618034f + 0.2f) % 1f), 1110f + i * 34f + r.nextFloat() * 20f, 0.55f + i / 15f * 0.8f, r.nextFloat(), r.nextFloat() * 1.8f, 0f, 1) } }
         val NECK = Offset(592f, 628f)
         val EYES = listOf(Offset(509f, 621f), Offset(525f, 632f))
-        val FLOCK = Random(5).let { r -> List(11) { i -> Extra(if (i % 3 == 2) 1100f + r.nextFloat() * 200f else -200f - r.nextFloat() * 200f, -250f + r.nextFloat() * 750f, 0.26f + r.nextFloat() * 0.3f, r.nextFloat() * 0.7f, 2.2f + r.nextFloat() * 1.4f, 14f + r.nextFloat() * 6f, if (r.nextBoolean()) 1 else -1) } }
-        val SWARMERS = Random(9).let { r -> List(38) { i -> Extra(0f, (i * 7 % 38) / 38f + r.nextFloat() * 0.06f, 0.34f + r.nextFloat() * 0.42f, r.nextFloat() * 0.95f, 0.9f + r.nextFloat() * 0.45f, 12f + r.nextFloat() * 6f, if (i % 2 == 0) 1 else -1) } }
+        private val FLOCK = Random(5).let { r -> List(11) { i -> Extra(if (i % 3 == 2) 1100f + r.nextFloat() * 200f else -200f - r.nextFloat() * 200f, -250f + r.nextFloat() * 750f, 0.26f + r.nextFloat() * 0.3f, r.nextFloat() * 0.7f, 2.2f + r.nextFloat() * 1.4f, 14f + r.nextFloat() * 6f, if (r.nextBoolean()) 1 else -1) } }
+        private val SWARMERS = Random(9).let { r -> List(38) { i -> Extra(0f, (i * 7 % 38) / 38f + r.nextFloat() * 0.06f, 0.34f + r.nextFloat() * 0.42f, r.nextFloat() * 0.95f, 0.9f + r.nextFloat() * 0.45f, 12f + r.nextFloat() * 6f, if (i % 2 == 0) 1 else -1) } }
     }
 }
