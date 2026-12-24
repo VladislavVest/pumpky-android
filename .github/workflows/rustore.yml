@@ -1,0 +1,62 @@
+name: RuStore APK
+
+# Сборка для RuStore: push в ветку rustore (или запуск вручную) собирает подписанный APK
+# и кладёт его в пре-релиз rustore-X.Y.Z. Пре-релиз не становится «Latest»,
+# поэтому автообновление GitHub-версии его не видит.
+on:
+  push:
+    branches: [rustore]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version from last release tag
+        run: |
+          TAG="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+          VERSION="$(echo "$TAG" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          if [ -z "$VERSION" ]; then echo "::error::Нет метки vX.Y.Z"; exit 1; fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.PUMPKY_KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pumpky.jks"
+          echo "PUMPKY_KEYSTORE=$RUNNER_TEMP/pumpky.jks" >> "$GITHUB_ENV"
+
+      - name: Build RuStore APK
+        env:
+          PUMPKY_KEYSTORE_PASSWORD: ${{ secrets.PUMPKY_KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew assembleRustoreRelease -PversionName="$VERSION" --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/rustore/release/app-rustore-release.apk "dist/Pumpky-$VERSION-rustore.apk"
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rustore-${{ env.VERSION }}
+          name: Pumpky ${{ env.VERSION }} для RuStore
+          body: Файл для загрузки в RuStore. Обычным пользователям нужен релиз с пометкой Latest.
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: |
+            dist/*.apk
+            store/icon-512.png

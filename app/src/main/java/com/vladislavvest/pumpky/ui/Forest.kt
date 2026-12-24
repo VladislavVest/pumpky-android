@@ -1,0 +1,379 @@
+package com.vladislavvest.pumpky.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.gestures.detectTapGestures
+import com.vladislavvest.pumpky.PumpkyApp
+import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.Shape
+import java.time.LocalDate
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.random.Random
+
+enum class Season { SPRING, SUMMER, AUTUMN, WINTER }
+
+fun seasonNow(month: Int = LocalDate.now().monthValue): Season = when (month) {
+    3, 4, 5 -> Season.SPRING
+    6, 7, 8 -> Season.SUMMER
+    9, 10, 11 -> Season.AUTUMN
+    else -> Season.WINTER
+}
+
+/** Часы леса в секундах. На слабых телефонах хватает ~30 кадров, батарея целее. */
+@Composable
+fun rememberForestClock(): () -> Float {
+    var t by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var start = 0L
+        var last = 0L
+        while (true) withFrameNanos { n ->
+            if (start == 0L) start = n
+            if (n - last >= 30_000_000L) { last = n; t = (n - start) / 1e9f }
+        }
+    }
+    return { t }
+}
+
+/** Светлячок летает по кругу, как в Pumpky на компьютере. По нажатию вспыхивает и ускоряется. */
+private class Firefly(i: Int) {
+    val points = PATHS[i % PATHS.size]
+    val lap = 21f + (i * 5) % 13
+    var progress = (i * 0.23f) % 1f
+    val size = listOf(6f, 7f, 8f, 7.5f, 6.5f, 8.5f)[i % 6] * 0.5f
+    val phase = i * 1.7f
+    var boostUntil = 0f
+    var burstAt = -10f
+    var speed = 1f
+    var theme = 0
+    var pos = Offset.Zero
+
+    companion object {
+        // доли экрана
+        val PATHS = listOf(
+            listOf(0.10f to 0.73f, 0.35f to 0.30f, 0.80f to 0.24f, 0.88f to 0.70f, 0.45f to 0.84f),
+            listOf(0.85f to 0.26f, 0.55f to 0.62f, 0.16f to 0.44f, 0.40f to 0.18f, 0.72f to 0.78f),
+            listOf(0.18f to 0.22f, 0.68f to 0.34f, 0.92f to 0.56f, 0.28f to 0.76f),
+            listOf(0.60f to 0.80f, 0.12f to 0.56f, 0.48f to 0.25f, 0.86f to 0.45f),
+        )
+    }
+}
+
+private val BURSTS = listOf(
+    Color(0xFFFFF5BE) to Color(0xFFFFC452), Color(0xFFA5F3FC) to Color(0xFF38BDF8),
+    Color(0xFFFFBE76) to Color(0xFFF97316), Color(0xFFFEF08A) to Color(0xFFFACC15),
+)
+
+/** Плавная замкнутая кривая через точки (Catmull–Rom). */
+private fun loop(pts: List<Pair<Float, Float>>, t: Float): Offset {
+    val n = pts.size
+    val s = ((t % 1f) + 1f) % 1f * n
+    val i = floor(s).toInt() % n
+    val u = s - floor(s)
+    fun f(a: Float, b: Float, c: Float, d: Float) =
+        0.5f * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u)
+    val a = pts[(i - 1 + n) % n]; val b = pts[i]; val c = pts[(i + 1) % n]; val d = pts[(i + 2) % n]
+    return Offset(f(a.first, b.first, c.first, d.first), f(a.second, b.second, c.second, d.second))
+}
+
+private class Leaf(i: Int, rnd: Random) {
+    val x = 0.06f + rnd.nextFloat() * 0.88f
+    val dur = 13f + rnd.nextFloat() * 9f
+    val delay = i * 3.7f + rnd.nextFloat() * 3f
+    val sway = 0.05f + rnd.nextFloat() * 0.07f
+    val spin = if (rnd.nextBoolean()) 1f else -1f
+    val size = 16f + rnd.nextFloat() * 8f
+}
+
+private class Flake(rnd: Random) {
+    val x = rnd.nextFloat()
+    val dur = 13f + rnd.nextFloat() * 12f
+    val delay = rnd.nextFloat() * 26f
+    val drift = rnd.nextFloat() * 0.16f - 0.08f
+    val r = 1.2f + rnd.nextFloat() * 1.8f
+}
+
+private val LEAF = Path().apply { moveTo(-1f, 0f); cubicTo(-0.55f, -0.62f, 0.35f, -0.62f, 1f, 0f); cubicTo(0.55f, 0.62f, -0.35f, 0.62f, -1f, 0f); close() }
+
+/** Доля картинки, где стоит луна (forest.jpg). */
+private const val MOON_X = 0.54f
+private const val MOON_Y = 0.157f
+private const val IMG_W = 1100f
+private const val IMG_H = 2079f
+
+private fun moonAt(size: Size): Pair<Offset, Float> {
+    val k = maxOf(size.width / IMG_W, size.height / IMG_H)
+    return Offset(size.width / 2 + (MOON_X - 0.5f) * IMG_W * k, size.height / 2 + (MOON_Y - 0.5f) * IMG_H * k) to 122f * k
+}
+
+/**
+ * Живой лес: луна дышит светом, туман, листики, снег зимой и светлячки, которых можно трогать.
+ * [dim] — насколько притушить лес под карточками. [onTap] — нажали на пустое место.
+ */
+@Composable
+fun ForestScene(dim: Float, modifier: Modifier = Modifier, onTap: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
+    val app = PumpkyApp.instance
+    val prefs = app.prefs
+    val clock = rememberForestClock()
+    val flies = remember(prefs.fireflies) { List(prefs.fireflies) { Firefly(it) } }
+    val season = if (prefs.seasonal) seasonNow() else Season.AUTUMN
+    val leaves = remember(prefs.leaves) { Random(7).let { r -> List(prefs.leaves) { Leaf(it, r) } } }
+    val snow = remember(prefs.leaves, season) { Random(11).let { r -> if (season == Season.WINTER) List(prefs.leaves * 6) { Flake(r) } else emptyList() } }
+    var moonTaps by remember { mutableStateOf(listOf<Float>()) }
+    var last by remember { mutableFloatStateOf(0f) }
+    var ghost by remember { mutableStateOf(false) }
+
+    Box(
+        modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap) {
+            detectTapGestures { p ->
+                val t = clock()
+                val near = flies.minByOrNull { hypot(it.pos.x - p.x, it.pos.y - p.y) }
+                val (moon, r) = moonAt(Size(size.width.toFloat(), size.height.toFloat()))
+                if (near != null && hypot(near.pos.x - p.x, near.pos.y - p.y) < 34.dp2px(density)) {
+                    near.burstAt = t; near.boostUntil = t + 2.2f; near.theme = BURSTS.indices.random()
+                    app.sfx.firefly()
+                } else if (hypot(moon.x - p.x, moon.y - p.y) < r * 1.2f) {
+                    // пасхалка: три быстрых нажатия на луну
+                    moonTaps = moonTaps.filter { t - it < 1.6f } + t
+                    if (moonTaps.size >= 3) { moonTaps = emptyList(); ghost = true; app.game.achieve("ghost") }
+                } else onTap()
+            }
+        }
+    ) {
+        Image(painterResource(R.drawable.forest), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Canvas(Modifier.fillMaxSize()) {
+            val t = clock()
+            moonGlow(t)
+            mist(t)
+            snow.forEach { flake(it, t) }
+            leaves.forEach { leaf(it, t, season) }
+        }
+        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color(0xFF070910).copy(alpha = dim)))
+        content()
+        // светлячки летают поверх карточек, но нажатия не перехватывают
+        Canvas(Modifier.fillMaxSize()) {
+            val t = clock()
+            val dt = (t - last).coerceIn(0f, 0.1f)
+            last = t
+            flies.forEach { fly(it, t, dt) }
+        }
+        if (ghost) Ghost(clock) { ghost = false }
+    }
+}
+
+private fun Int.dp2px(density: Float) = this * density
+
+private fun DrawScope.moonGlow(t: Float) {
+    val (c, r) = moonAt(size)
+    val b = 0.5f - 0.5f * cos(t * 2 * PI.toFloat() / 7f)
+    val rad = r * (1.55f + 0.5f * b)
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF6CC).copy(alpha = 0.12f + 0.2f * b), Color(0xFFF8D47A).copy(alpha = 0.06f + 0.08f * b), Color.Transparent), c, rad), rad, c)
+}
+
+private fun DrawScope.mist(t: Float) {
+    fun cloud(x: Float, y: Float, rx: Float, ry: Float, color: Color, a: Float) {
+        val c = Offset(x * size.width, y * size.height)
+        val r = rx * size.width
+        scale(1f, ry * size.height / r, c) {
+            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = a), color.copy(alpha = a * 0.4f), Color.Transparent), c, r), r, c)
+        }
+    }
+    val a = 0.5f - 0.5f * cos(t * 2 * PI.toFloat() / 14f)
+    val b = 0.5f - 0.5f * cos(t * 2 * PI.toFloat() / 31f)
+    cloud(0.15f + 0.16f * a, 0.80f, 0.70f, 0.12f, Color(0xFFCDE2F8), 0.06f + 0.12f * a)
+    cloud(0.85f - 0.18f * b, 0.84f, 0.80f, 0.13f, Color(0xFFB9D4F0), 0.05f + 0.13f * b)
+    cloud(0.50f + 0.12f * b, 0.95f, 0.75f, 0.11f, Color(0xFFD7EAFC), 0.05f + 0.09f * a)
+}
+
+private fun DrawScope.leaf(l: Leaf, t: Float, season: Season) {
+    if (t < l.delay) return
+    val u = ((t - l.delay) / l.dur) % 1f
+    val a = when { u < 0.06f -> u / 0.06f; u > 0.8f -> (1f - u) / 0.2f; else -> 1f } * 0.9f
+    val x = (l.x + l.sway * sin(u * 9f)) * size.width
+    val y = -0.02f * size.height + u * size.height * 1.02f
+    val r = l.size * density / 2
+    val (c1, c2) = when (season) {
+        Season.SPRING -> Color(0xFFFBCFE8) to Color(0xFFF472B6)
+        Season.SUMMER -> Color(0xFF86EFAC) to Color(0xFF15803D)
+        else -> Color(0xFFFF9F43) to Color(0xFFD35400)
+    }
+    translate(x, y) {
+        rotate(l.spin * u * 620f, Offset.Zero) {
+            scale(r, r * (0.45f + 0.55f * kotlin.math.abs(cos(u * 14f))), Offset.Zero) {
+                drawPath(LEAF, Brush.linearGradient(listOf(c1, c2), Offset(-1f, -0.6f), Offset(1f, 0.6f)), alpha = a)
+                drawLine(c2.copy(alpha = a * 0.9f), Offset(-0.8f, 0f), Offset(0.8f, 0f), 0.09f)
+            }
+        }
+    }
+}
+
+private fun DrawScope.flake(f: Flake, t: Float) {
+    val u = ((t + f.delay) / f.dur) % 1f
+    val a = when { u < 0.08f -> u / 0.08f; u > 0.9f -> (1f - u) / 0.1f; else -> 1f } * 0.8f
+    drawCircle(Color.White.copy(alpha = a), f.r * density, Offset((f.x + f.drift * sin(u * 6.3f)) * size.width, u * size.height))
+}
+
+private fun DrawScope.fly(f: Firefly, t: Float, dt: Float) {
+    f.speed += if (t < f.boostUntil) (3.2f - f.speed) * minOf(1f, dt * 6.5f) else (1f - f.speed) * minOf(1f, dt * 0.85f)
+    f.progress = (f.progress + dt / f.lap * f.speed) % 1f
+    val p = loop(f.points, f.progress)
+    f.pos = Offset(p.x * size.width, p.y * size.height)
+    val since = t - f.burstAt
+    val burst = when { since < 1.4f -> 0.85f + 0.15f * sin(since * 14f); since < 3.2f -> 1f - (since - 1.4f) / 1.8f; else -> 0f }.coerceIn(0f, 1f)
+    val calm = 0.62f + 0.38f * sin(t * 0.9f + f.phase)
+    val r = f.size * density * (1f + 1.4f * burst)
+    val (c1, c2) = if (burst > 0f) BURSTS[f.theme] else Color(0xFFFFE58F) to Color(0xFFFFB142)
+    val a = maxOf(calm, burst)
+    val halo = r * (4.5f + 2.5f * burst)
+    drawCircle(Brush.radialGradient(listOf(c2.copy(alpha = 0.55f * a), c2.copy(alpha = 0.14f * a), Color.Transparent), f.pos, halo), halo, f.pos)
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFFBEB).copy(alpha = a), c1.copy(alpha = a)), f.pos, r), r, f.pos)
+}
+
+// ---------- Брызги тыквы, искры, комбо ----------
+
+class Burst(val center: Offset, val splat: com.vladislavvest.pumpky.data.Splat, val golden: Boolean, val combo: Int, power: Int) {
+    class Bit(val dx: Float, val dy: Float, val size: Float, val color: Color, val rot: Float, val dur: Float, val sq: Float)
+
+    var start = -1f
+    val pw = minOf(10, power + (combo - 1).coerceAtLeast(0) * 2)
+    val bits = run {
+        val n = 13 + (pw - 1) * 5
+        val spread = splat.spread * (1 + (pw - 1) * 0.34f) * 0.72f
+        val dur = splat.seconds + (pw - 1) * 0.08f
+        List(n) { i ->
+            val ang = 2 * PI.toFloat() * i / n + Random.nextFloat() * 0.55f - 0.275f
+            val dist = spread * 0.58f + Random.nextFloat() * spread * 0.95f
+            Bit(
+                cos(ang) * dist, sin(ang) * dist - (6 + (pw - 1) * 2.2f),
+                (if (i % 7 == 0) 8f else 8f + Random.nextFloat() * 11f) * (1 + (pw - 1) * 0.1f) * 0.8f,
+                Color(if (i % 7 == 0) splat.accent else splat.colors[i % splat.colors.size]),
+                Random.nextFloat() * 180f, dur + Random.nextFloat() * 0.6f - 0.3f, 0.72f + Random.nextFloat() * 0.28f,
+            )
+        }
+    }
+    val life = splat.seconds + 1.2f
+}
+
+/** Слой эффектов поверх всего. Рисует, только пока есть что рисовать. */
+@Composable
+fun BurstLayer(bursts: MutableList<Burst>, modifier: Modifier = Modifier) {
+    if (bursts.isEmpty()) return
+    val clock = rememberFxClock()
+    LaunchedEffect(bursts.size) {
+        while (bursts.isNotEmpty()) { kotlinx.coroutines.delay(500); val t = clock(); bursts.removeAll { it.start >= 0 && t - it.start > it.life } }
+    }
+    Canvas(modifier.fillMaxSize()) {
+        val t = clock()
+        bursts.forEach { b ->
+            if (b.start < 0) b.start = t
+            val dt = t - b.start
+            b.bits.forEach { bit ->
+                val u = dt / bit.dur
+                if (u >= 1f) return@forEach
+                val fly = 1f - (1f - (u / 0.18f).coerceAtMost(1f)).let { it * it * it }
+                val sink = if (u > 0.18f) (u - 0.18f) / 0.82f * 12f else 0f
+                val alpha = if (u < 0.65f) 0.97f else 0.97f * (1f - (u - 0.65f) / 0.35f)
+                val r = bit.size * density / 2 * (0.3f + 0.7f * fly) * (if (u > 0.65f) 1f - 0.35f * (u - 0.65f) / 0.35f else 1f)
+                val c = b.center + Offset(bit.dx * fly * density, (bit.dy * fly + sink) * density)
+                rotate(bit.rot, c) { drawOval(bit.color.copy(alpha = alpha.coerceIn(0f, 1f)), Offset(c.x - r, c.y - r * bit.sq), Size(r * 2, r * 2 * bit.sq)) }
+            }
+            if (b.golden && dt < 1.4f) repeat(14) { i ->
+                val e = 1f - (1f - dt / 1.4f).let { it * it }
+                val a = i * 2 * PI.toFloat() / 14
+                val d = (46f + (i * 37 % 30)) * density * e
+                drawCircle(Color(0xFFFDE047).copy(alpha = 1f - dt / 1.4f), 3.4f * density * (1.1f - e * 0.8f), b.center + Offset(cos(a) * d, sin(a) * d))
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberFxClock(): () -> Float {
+    var t by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { var s = 0L; while (true) withFrameNanos { if (s == 0L) s = it; t = (it - s) / 1e9f } }
+    return { t }
+}
+
+// ---------- Летучие мыши и привидение ----------
+
+private val BAT_L = "M17 9 C12 2 6 2 0 6 C4 7 5 10 4 13 C8 10 12 11 15 12 Z"
+private val BAT_R = "M17 9 C22 2 28 2 34 6 C30 7 29 10 30 13 C26 10 22 11 19 12 Z"
+
+/** Стая летучих мышей: цель достигнута или лопнула последняя тыква. */
+@Composable
+fun Bats(onDone: () -> Unit) {
+    val clock = rememberFxClock()
+    val wings = remember { listOf(BAT_L, BAT_R).map { Shape(it, 0xFF0B0F1A, 0x668EA2C4, 0.7f) }.pieces() }
+    val bats = remember { List(8) { floatArrayOf(Random.nextFloat() * 0.25f + 0.62f, 0.3f + Random.nextFloat() * 0.4f, 0.2f + Random.nextFloat() * 0.25f, 1.3f + Random.nextFloat() * 1.1f, it * 0.18f + Random.nextFloat() * 0.2f) } }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(6000); onDone() }
+    Canvas(Modifier.fillMaxSize()) {
+        val t = clock()
+        bats.forEach { (y0, x1, y1, sc, delay) ->
+            val u = (t - delay) / 3.8f
+            if (u <= 0f || u >= 1f) return@forEach
+            val v = 1 - u
+            val x = (v * v * -0.15f + 2 * v * u * x1 + u * u * 1.2f) * size.width
+            val y = (v * v * y0 + 2 * v * u * y1 + u * u * -0.08f) * size.height
+            val flap = 0.3f + 0.7f * cos(t * 17f + delay * 9)
+            translate(x, y) {
+                scale(sc * density, sc * density, Offset.Zero) {
+                    scale(1f, flap, Offset(17f, 9f)) { drawPieces(wings) }
+                    drawOval(Color(0xFF111827), Offset(14f, 6f), Size(6f, 8f))
+                    drawCircle(Color(0xFFF87171), 0.8f, Offset(16f, 8.5f)); drawCircle(Color(0xFFF87171), 0.8f, Offset(18f, 8.5f))
+                }
+            }
+        }
+    }
+}
+
+private operator fun FloatArray.component5() = this[4]
+
+@Composable
+private fun Ghost(clock: () -> Float, onDone: () -> Unit) {
+    val start = remember { clock() }
+    val body = remember {
+        listOf(
+            Shape("M10 95 L10 45 C10 20 25 5 45 5 C65 5 80 20 80 45 L80 95 L70 85 L60 95 L50 85 L40 95 L30 85 L20 95 Z", 0xEBF8FAFC),
+            Shape("M28 42 A6 9 0 1 0 40 42 A6 9 0 1 0 28 42 Z", 0xFF0F172A), Shape("M50 42 A6 9 0 1 0 62 42 A6 9 0 1 0 50 42 Z", 0xFF0F172A),
+            Shape("M37 64 A8 10 0 1 0 53 64 A8 10 0 1 0 37 64 Z", 0xFF0F172A),
+        ).pieces()
+    }
+    LaunchedEffect(Unit) { PumpkyApp.instance.sfx.firefly(); kotlinx.coroutines.delay(3300); onDone() }
+    Canvas(Modifier.fillMaxSize()) {
+        val u = ((clock() - start) / 3.2f).coerceIn(0f, 1f)
+        val show = when { u < 0.25f -> u / 0.25f; u > 0.75f -> (1 - u) / 0.25f; else -> 1f }
+        translate(size.width - 82f * density * show, size.height * 0.36f + 5 * density * sin(u * 24f)) { scale(density, density, Offset.Zero) { drawPieces(body) } }
+    }
+}
+
+@Composable
+fun rememberBursts() = remember { mutableStateListOf<Burst>() }

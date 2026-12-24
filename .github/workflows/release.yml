@@ -1,0 +1,74 @@
+name: Build & Release
+
+# Как в Pumpky: новая версия = новый тег vX.Y.Z.
+# GitHub сам собирает подписанный APK и выкладывает его в Releases,
+# а приложение на телефонах находит релиз и предлагает обновиться.
+on:
+  push:
+    branches: [main]
+    tags: ['v*', 'V*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests
+        run: ./gradlew testGithubDebugUnitTest --no-daemon
+
+      - name: Signing key
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          KEYSTORE_B64: ${{ secrets.PUMPKY_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::Нет секрета PUMPKY_KEYSTORE_B64, релиз не публикуется (добавь ключ подписи в Settings -> Secrets)"
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pumpky.jks"
+          echo "PUMPKY_KEYSTORE=$RUNNER_TEMP/pumpky.jks" >> "$GITHUB_ENV"
+          echo "HAS_KEY=1" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        env:
+          PUMPKY_KEYSTORE_PASSWORD: ${{ secrets.PUMPKY_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # v0.1.2, v.0.1.2, V0.1.2 -> 0.1.2
+            VERSION="$(echo "$GITHUB_REF_NAME" | grep -oE '[0-9]+(\.[0-9]+){0,2}' | head -1)"
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Метка релиза должна быть вида v0.1.2, а сейчас: $GITHUB_REF_NAME"
+              exit 1
+            fi
+          else
+            VERSION="0.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ./gradlew assembleGithubRelease -PversionName="$VERSION" --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/github/release/app-github-release.apk "dist/Pumpky-$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pumpky-${{ env.VERSION }}
+          path: dist/*.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') && env.HAS_KEY == '1'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true

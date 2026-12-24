@@ -1,0 +1,73 @@
+package com.vladislavvest.pumpky.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+/** Настройки. Экраны сами обновляются, когда значение меняется. */
+class Prefs(ctx: Context) {
+    private val sp: SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val resets = mutableListOf<() -> Unit>()
+
+    private inner class P<T>(val key: String, val def: T, val read: SharedPreferences.() -> T, val write: SharedPreferences.Editor.(T) -> Unit, resettable: Boolean) :
+        ReadWriteProperty<Any?, T> {
+        private val st = mutableStateOf(sp.read())
+        init { if (resettable) resets += { set(def) } }
+        private fun set(v: T) { st.value = v; sp.edit().apply { write(v) }.apply() }
+        override fun getValue(thisRef: Any?, property: KProperty<*>): T = st.value
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) = set(value)
+    }
+
+    private fun bool(k: String, d: Boolean, r: Boolean = true) = P(k, d, { getBoolean(k, d) }, { putBoolean(k, it) }, r)
+    private fun int(k: String, d: Int, r: Boolean = true) = P(k, d, { getInt(k, d) }, { putInt(k, it) }, r)
+    private fun long(k: String, d: Long) = P(k, d, { getLong(k, d) }, { putLong(k, it) }, false)
+    private fun str(k: String, d: String, r: Boolean = true) = P(k, d, { getString(k, d) ?: d }, { putString(k, it) }, r)
+
+    // звук
+    var volume by int("volume", 100)
+    var muted by bool("muted", false)
+    var sfx by bool("sfx", true)
+    var music by bool("music", true)
+    var musicVolume by int("musicVolume", 35)
+    var track by str("track", "main-d")
+    var musicInBackground by bool("musicInBackground", true)
+    var signalsIgnoreMute by bool("signalsIgnoreMute", true)
+
+    // лес
+    var fireflies by int("fireflies", 4)
+    var leaves by int("leaves", 4)
+    var seasonal by bool("seasonal", true)
+    var cat by bool("cat", true)
+
+    // тыквы
+    var skin by str("skin", "classic")
+    var popPower by int("popPower", 1)
+    var golden by bool("golden", true)
+    var combo by bool("combo", true)
+    var vibro by bool("vibro", true)
+    var hidePopped by bool("hidePopped", false)
+    var focus by bool("focus", false)
+
+    // фокус
+    var pomodoro by bool("pomodoro", false)
+    var pomoWork by int("pomoWork", 25)
+    var pomoBreak by int("pomoBreak", 5)
+
+    // система
+    var lang by str("lang", "system")
+    var updateRemindAt by long("updateRemindAt", 0L)
+    var askedNotify by bool("askedNotify", false, false)
+
+    fun reset() = resets.forEach { it() }
+
+    val rules: Rules get() = Rules(pomodoro, pomoWork, pomoBreak, if (music && !muted && musicVolume > 0 && volume > 0) track else null)
+}
+
+data class Track(val id: String, val ru: String, val en: String)
+
+val TRACKS = listOf(
+    Track("main-d", "Главная тема", "Main Theme"),
+    Track("main-witch", "Ведьмин лес", "Witch Forest"),
+)

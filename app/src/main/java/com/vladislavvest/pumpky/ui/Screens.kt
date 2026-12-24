@@ -1,0 +1,382 @@
+package com.vladislavvest.pumpky.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vladislavvest.pumpky.BuildConfig
+import com.vladislavvest.pumpky.L
+import com.vladislavvest.pumpky.PumpkyApp
+import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.achievementText
+import com.vladislavvest.pumpky.data.GameLogic
+import com.vladislavvest.pumpky.data.Pumpkin
+import com.vladislavvest.pumpky.data.SKINS
+import com.vladislavvest.pumpky.data.TRACKS
+import com.vladislavvest.pumpky.notify.Notifier
+import com.vladislavvest.pumpky.tr
+import com.vladislavvest.pumpky.update.Updater
+import java.time.LocalDate
+import java.time.format.TextStyle
+
+@Composable
+fun AppRoot(start: String = "main") {
+    val app = PumpkyApp.instance
+    var screen by rememberSaveable { mutableStateOf(start) }
+    BackHandler(screen != "main") { screen = "main" }
+    when (screen) {
+        "menu" -> SettingsScreen({ screen = "main" }) { screen = "stats" }
+        "stats" -> StatsScreen { screen = "main" }
+        else -> if (app.game.state.pumpkins.isEmpty()) StartScreen({ screen = "menu" }, { screen = "stats" })
+        else GardenScreen({ screen = "menu" }, { screen = "stats" })
+    }
+}
+
+// ---------- Старт ----------
+
+@Composable
+fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
+    val app = PumpkyApp.instance
+    var count by rememberSaveable { mutableIntStateOf(6) }
+    ForestScene(dim = 0f) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(230.dp))
+            Image(painterResource(R.drawable.logo), null, Modifier.size(92.dp))
+            Text("Pumpky", style = MaterialTheme.typography.displaySmall)
+            Spacer(Modifier.height(16.dp))
+            Panel(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+                Text(
+                    tr("Сколько дел на сейчас? Каждая тыква это одно дело: сделал, лопнул.", "How many tasks for now? Each pumpkin is one task: done, popped."),
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RoundButton("−", enabled = count > 1) { count-- }
+                    Text("$count", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+                    RoundButton("+", enabled = count < GameLogic.MAX) { count++ }
+                }
+                Slider(count.toFloat(), { count = Math.round(it) }, valueRange = 1f..GameLogic.MAX.toFloat(), colors = forestSlider())
+                PrimaryButton(tr("Посадить тыквы", "Plant pumpkins"), Modifier.fillMaxWidth()) { app.sfx.grow(); app.game.start(count) }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GhostButton(tr("📊 Статистика", "📊 Stats"), Modifier.weight(1f), onClick = openStats)
+                    GhostButton(tr("⚙️ Меню", "⚙️ Menu"), Modifier.weight(1f), onClick = openMenu)
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+// ---------- Общий вид страниц ----------
+
+@Composable
+private fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ForestScene(dim = 0.45f) {
+        Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundButton("‹", onClick = onBack)
+                Text(title, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.headlineSmall)
+            }
+            Column(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Panel(Modifier.fillMaxWidth()) {
+    Text(title, style = MaterialTheme.typography.titleLarge.copy(color = Pal.Gold, fontSize = 16.sp))
+    Spacer(Modifier.height(8.dp))
+    content()
+}
+
+// ---------- Настройки ----------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit) {
+    val app = PumpkyApp.instance
+    val p = app.prefs
+    val game = app.game
+    val ctx = LocalContext.current
+    var askNew by remember { mutableStateOf(false) }
+    var askReset by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
+    fun sound() = game.changed()
+
+    Page(tr("Меню", "Menu"), onBack) {
+        Section(tr("🎃 Тыквы", "🎃 Pumpkins")) {
+            if (game.state.pumpkins.isNotEmpty()) GhostButton(tr("🌱 Новая сессия", "🌱 New session"), Modifier.fillMaxWidth(), color = Pal.Gold) { askNew = true }
+            Spacer(Modifier.height(10.dp))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 3) {
+                SKINS.forEach { sk ->
+                    val on = p.skin == sk.id
+                    val shape = RoundedCornerShape(14.dp)
+                    Column(
+                        Modifier.weight(1f).clip(shape).background(if (on) Color(0x40FF9F43) else Color(0x660F172A)).border(1.dp, if (on) Pal.Amber else Color(0x3394A3B8), shape)
+                            .clickable { app.sfx.pop(false); p.skin = sk.id }.padding(vertical = 8.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        PumpkinPicture(remember { Pumpkin(1) }, sk, 0f, false, Modifier.size(58.dp))
+                        Text((if (L.en) sk.en else sk.ru).substringAfter(' '), style = MaterialTheme.typography.labelSmall, color = if (on) Pal.Gold else Pal.Soft, textAlign = TextAlign.Center, maxLines = 1)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            SliderRow(tr("Сила лопанья", "Pop power"), p.popPower, 1..10, { "${it}x" }) { p.popPower = it }
+            ToggleRow(tr("Прятать лопнутые", "Hide popped"), p.hidePopped) { p.hidePopped = it }
+            ToggleRow(tr("Золотые тыквы", "Golden pumpkins"), p.golden, tr("Выпадают редко, одна из 50", "Rare, one in 50")) { p.golden = it }
+            ToggleRow(tr("Комбо", "Combo"), p.combo, tr("Когда лопаешь быстро, брызг больше", "Pop fast for bigger splashes")) { p.combo = it }
+            ToggleRow(tr("Вибрация", "Vibration"), p.vibro) { p.vibro = it }
+        }
+
+        Section(tr("🔊 Звук", "🔊 Sound")) {
+            ToggleRow(tr("Весь звук", "All sound"), !p.muted) { p.muted = !it; if (it) app.music.userTurnedOn(); sound() }
+            SliderRow(tr("Общая громкость", "Master volume"), p.volume, 0..100, onDone = ::sound) { p.volume = it; app.music.applyVolume() }
+            ToggleRow(tr("Музыка", "Music"), p.music) { p.music = it; if (it) app.music.userTurnedOn(); sound() }
+            if (p.music) {
+                SliderRow(tr("Громкость музыки", "Music volume"), p.musicVolume, 0..100, onDone = ::sound) { p.musicVolume = it; app.music.applyVolume() }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TRACKS.forEach { t -> Chip(if (L.en) t.en else t.ru, p.track == t.id, Modifier.weight(1f)) { p.track = t.id; sound() } }
+                }
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(tr("Музыка с погашенным экраном", "Music with the screen off"), p.musicInBackground, tr("Играет, пока тыква в работе", "Plays while a pumpkin is at work")) { p.musicInBackground = it; sound() }
+            }
+            ToggleRow(tr("Звуки леса и кнопок", "Forest and button sounds"), p.sfx) { p.sfx = it }
+            ToggleRow(tr("Сигналы даже без звука", "Signals even when muted"), p.signalsIgnoreMute, tr("Сова, таймер и помидоро", "Owl, timer and pomodoro")) { p.signalsIgnoreMute = it }
+        }
+
+        Section(tr("🌲 Лес", "🌲 Forest")) {
+            StepRow(tr("Светлячки", "Fireflies"), p.fireflies, 0..10) { p.fireflies = it }
+            StepRow(tr("Листики", "Leaves"), p.leaves, 0..8) { p.leaves = it }
+            ToggleRow(tr("Времена года", "Seasons"), p.seasonal, tr("Зимой снег, весной лепестки", "Snow in winter, petals in spring")) { p.seasonal = it }
+            ToggleRow(tr("Котик", "Cat"), p.cat, tr("Иногда приходит. Его можно гладить", "Drops by sometimes. You can pet it")) { p.cat = it }
+        }
+
+        Section(tr("🍅 Помидоро", "🍅 Pomodoro")) {
+            ToggleRow(tr("Перерывы сами", "Automatic breaks"), p.pomodoro, tr("Поработал, тыквы встали на паузу, отдохнул", "Work, pumpkins pause, take a rest")) { p.pomodoro = it; game.rulesChanged() }
+            if (p.pomodoro) {
+                StepRow(tr("Работа", "Work"), p.pomoWork, 5..90, 5, { "$it " + tr("мин", "min") }) { p.pomoWork = it; game.rulesChanged() }
+                StepRow(tr("Перерыв", "Break"), p.pomoBreak, 1..30, 1, { "$it " + tr("мин", "min") }) { p.pomoBreak = it; game.rulesChanged() }
+            }
+        }
+
+        Section(tr("⚙️ Остальное", "⚙️ Other")) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ru" to "Русский", "en" to "English").forEach { (code, name) ->
+                    Chip(name, L.code == code, Modifier.weight(1f)) { p.lang = code; L.apply(code); Notifier.createChannels(app); game.changed() }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            if (!Notifier.allowed(ctx)) LinkRow(tr("🔔 Уведомления выключены", "🔔 Notifications are off"), tr("Без них не услышишь таймер с погашенным экраном. Нажми, чтобы включить", "Without them you won't hear the timer with the screen off. Tap to enable"), Pal.Orange) {
+                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            if (BuildConfig.SELF_UPDATE) UpdateRow()
+            LinkRow(tr("📊 Статистика и достижения", "📊 Stats and achievements"), onClick = openStats)
+            LinkRow(tr("❓ Как всё устроено", "❓ How it works")) { about = true }
+            LinkRow(tr("💬 Написать отзыв", "💬 Send feedback"), tr("Чат в Telegram", "Telegram chat")) { PumpkyApp.open(ctx, PumpkyApp.FEEDBACK_URL) }
+            LinkRow(tr("🖥 Pumpky для компьютера", "🖥 Pumpky for desktop"), tr("Тот же лес для Windows", "The same forest for Windows")) { PumpkyApp.open(ctx, PumpkyApp.DESKTOP_URL) }
+            LinkRow(tr("🔒 Политика конфиденциальности", "🔒 Privacy policy"), tr("Коротко: мы ничего о тебе не собираем", "In short: we collect nothing about you")) { PumpkyApp.open(ctx, PumpkyApp.PRIVACY_URL) }
+            LinkRow(tr("↺ Настройки по умолчанию", "↺ Default settings"), color = Pal.Muted) { askReset = true }
+        }
+
+        PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
+        Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    }
+
+    if (askNew) Confirm(
+        tr("Новая сессия?", "New session?"), tr("Тыквы с этой поляны исчезнут. Статистика останется.", "Pumpkins from this garden will be gone. Stats stay."),
+        tr("Начать", "Start"), { askNew = false },
+    ) { askNew = false; game.clearSession(); onBack() }
+    if (askReset) Confirm(
+        tr("Вернуть настройки?", "Reset settings?"), tr("Звук, лес и скин станут как в начале. Тыквы и статистика останутся.", "Sound, forest and skin go back to defaults. Pumpkins and stats stay."),
+        tr("Вернуть", "Reset"), { askReset = false },
+    ) { askReset = false; p.reset(); L.apply(p.lang); game.rulesChanged() }
+    if (about) AboutDialog { about = false }
+}
+
+@Composable
+private fun UpdateRow() {
+    val u = PumpkyApp.instance.updater
+    val st by u.state.collectAsState()
+    val note = when (val s = st) {
+        Updater.State.Checking -> tr("Проверяю…", "Checking…")
+        Updater.State.UpToDate -> tr("У тебя последняя версия", "You have the latest version")
+        is Updater.State.Preparing -> tr("${s.version} скоро будет, загляни через пару минут", "${s.version} is coming, check in a few minutes")
+        is Updater.State.Available -> tr("Вышла ${s.version}. Нажми, чтобы обновить", "${s.version} is out. Tap to update")
+        is Updater.State.Downloading -> tr("Скачиваю ${s.percent}%", "Downloading ${s.percent}%")
+        is Updater.State.Downloaded -> tr("Скачано. Нажми, чтобы установить", "Downloaded. Tap to install")
+        is Updater.State.Error -> s.message
+        else -> tr("Приходят сами, но можно проверить", "Arrive on their own, but you can check")
+    }
+    LinkRow(tr("🔄 Обновления", "🔄 Updates"), note) {
+        when (val s = st) {
+            is Updater.State.Available -> { u.fromPrompt = true; u.download(s) }
+            is Updater.State.Downloaded -> u.install(s.file)
+            is Updater.State.Downloading, Updater.State.Checking -> {}
+            else -> { PumpkyApp.instance.prefs.updateRemindAt = 0; u.check() }
+        }
+    }
+}
+
+@Composable
+private fun Confirm(title: String, text: String, yes: String, onNo: () -> Unit, onYes: () -> Unit) = ForestDialog(onNo) {
+    DialogTitle(title); DialogText(text)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GhostButton(tr("Отмена", "Cancel"), Modifier.weight(1f), onClick = onNo)
+        PrimaryButton(yes, Modifier.weight(1f), onClick = onYes)
+    }
+}
+
+@Composable
+private fun AboutDialog(onClose: () -> Unit) = ForestDialog(onClose) {
+    DialogTitle(tr("Как всё устроено", "How it works"))
+    listOf(
+        tr("Тыква = дело", "Pumpkin = task") to tr("Нажми на надпись под тыквой и впиши задачу. Сделал, нажми на тыкву, и она лопнет.", "Tap the label under a pumpkin and type the task. Done? Tap the pumpkin and it pops."),
+        tr("Время", "Time") to tr("Кнопка ▶ считает, сколько ушло на дело. Идёт и с погашенным экраном. Поработал 25 минут, внутри тыквы загорится свечка.", "The ▶ button counts time spent. It runs with the screen off too. After 25 minutes a candle lights up inside."),
+        tr("Случайно лопнул", "Popped by accident") to tr("Сразу нажми «Вернуть» внизу. Позже можно посадить заново: нажми на лопнутую два раза, время обнулится.", "Tap «Undo» at the bottom right away. Later you can replant: tap a popped one twice, time resets."),
+        tr("Порядок", "Order") to tr("Зажми карточку и перетащи.", "Hold a card and drag it."),
+        tr("🎯 Фокус и 🌲 лес", "🎯 Focus and 🌲 forest") to tr("Фокус притушит всё, кроме тыквы в работе. 🌲 спрячет карточки, останется только лес.", "Focus dims everything but the working pumpkin. 🌲 hides the cards and leaves just the forest."),
+        tr("Лес живой", "The forest is alive") to tr("Светлячков можно трогать, котика гладить. А ещё где-то тут пасхалка 👻", "You can touch fireflies and pet the cat. And there's an easter egg somewhere 👻"),
+    ).forEach { (a, b) ->
+        Column(Modifier.fillMaxWidth()) {
+            Text(a, style = MaterialTheme.typography.titleSmall, color = Pal.Gold)
+            Text(b, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    PrimaryButton(tr("Понятно", "Got it"), Modifier.fillMaxWidth(), onClick = onClose)
+}
+
+// ---------- Статистика ----------
+
+@Composable
+fun StatsScreen(onBack: () -> Unit) {
+    val app = PumpkyApp.instance
+    val game = app.game
+    val s = game.state
+    val st = s.stats
+    val today = game.today()
+    var askClear by remember { mutableStateOf(false) }
+    fun min(ms: Long) = "${ms / 60_000} " + tr("мин", "min")
+
+    Page(tr("Статистика", "Stats"), onBack) {
+        val day = st.days[today]
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile(tr("Сегодня", "Today"), "${day?.popped ?: 0} 🎃", min(day?.ms ?: 0), Modifier.weight(1f))
+            Tile(tr("Серия", "Streak"), "${st.streak(today)} 📅", tr("дней подряд", "days in a row"), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile(tr("Всего", "Total"), "${st.allPopped} 🎃", min(st.allMs), Modifier.weight(1f))
+            Tile(tr("Золотых", "Golden"), "${st.golden} ✨", tr("одна из 50", "one in 50"), Modifier.weight(1f))
+        }
+        Section(tr("Последние 7 дней, минуты", "Last 7 days, minutes")) { WeekChart((6 downTo 0).map { today - it to ((st.days[today - it]?.ms ?: 0) / 60_000).toInt() }) }
+        val track = st.trackMs.maxByOrNull { it.value }?.key?.let { id -> TRACKS.firstOrNull { it.id == id } }
+        val skin = st.skinPops.filterValues { it > 0 }.maxByOrNull { it.value }?.key?.let { id -> SKINS.firstOrNull { it.id == id } }
+        if (track != null || skin != null) Panel(Modifier.fillMaxWidth()) {
+            track?.let { Fact(tr("Любимый трек", "Favourite track"), if (L.en) it.en else it.ru) }
+            skin?.let { Fact(tr("Любимый скин", "Favourite skin"), if (L.en) it.en else it.ru) }
+        }
+        Section(tr("Достижения", "Achievements") + "  ${st.achieved.size}/${GameLogic.ACHIEVEMENTS.size}") {
+            GameLogic.ACHIEVEMENTS.forEach { key ->
+                val on = key in st.achieved
+                val (a, b) = achievementText(key)
+                Row(Modifier.padding(vertical = 6.dp).alpha(if (on) 1f else 0.5f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (on) "🏆" else "🔒", fontSize = 20.sp, modifier = Modifier.padding(end = 12.dp))
+                    Column {
+                        Text(a, style = MaterialTheme.typography.titleSmall, color = if (on) Pal.Gold else Pal.Text)
+                        Text(b, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        if (st.days.isNotEmpty()) GhostButton(tr("🗑 Сбросить статистику", "🗑 Clear stats"), Modifier.fillMaxWidth(), color = Pal.Muted) { askClear = true }
+    }
+    if (askClear) Confirm(
+        tr("Сбросить статистику?", "Clear stats?"), tr("Минуты, серия и достижения обнулятся. Вернуть их будет нельзя.", "Minutes, streak and achievements will be erased. This can't be undone."),
+        tr("Сбросить", "Clear"), { askClear = false },
+    ) { askClear = false; game.clearStats() }
+}
+
+@Composable
+private fun Tile(name: String, value: String, note: String, modifier: Modifier) = Panel(modifier) {
+    Text(name, style = MaterialTheme.typography.bodySmall)
+    Text(value, style = MaterialTheme.typography.titleLarge.copy(color = Pal.Gold, fontSize = 22.sp), maxLines = 1)
+    Text(note, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun WeekChart(days: List<Pair<Long, Int>>) {
+    val max = days.maxOf { it.second }.coerceAtLeast(1)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        days.forEachIndexed { i, (day, v) ->
+            val now = i == days.lastIndex
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$v", style = MaterialTheme.typography.labelSmall, color = if (v > 0) Pal.Gold else Pal.Muted, maxLines = 1)
+                Canvas(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(90.dp)) {
+                    val r = CornerRadius(6.dp.toPx())
+                    drawRoundRect(Color(0x22FFFFFF), cornerRadius = r)
+                    if (v > 0) {
+                        val h = (size.height * v / max).coerceAtLeast(6.dp.toPx())
+                        drawRoundRect(Brush.verticalGradient(if (now) listOf(Color(0xFFFFD166), Color(0xFFFF7A18)) else listOf(Color(0xCCFFB142), Color(0x99D35400))), Offset(0f, size.height - h), Size(size.width, h), r)
+                    }
+                }
+                Text(
+                    LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.SHORT, L.locale).replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.labelSmall, color = if (now) Pal.Gold else Pal.Muted,
+                )
+            }
+        }
+    }
+}
+

@@ -1,0 +1,456 @@
+package com.vladislavvest.pumpky.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.vladislavvest.pumpky.Game
+import com.vladislavvest.pumpky.PumpkyApp
+import com.vladislavvest.pumpky.data.GOLDEN_SPLAT
+import com.vladislavvest.pumpky.data.GameLogic
+import com.vladislavvest.pumpky.data.Pumpkin
+import com.vladislavvest.pumpky.data.SKINS
+import com.vladislavvest.pumpky.data.skin
+import com.vladislavvest.pumpky.tr
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** Цифры таймера одинаковой ширины, чтобы плашка не дёргалась каждую секунду. */
+val Digits = TextStyle(fontFamily = Comfortaa, fontWeight = FontWeight(700), fontSize = 14.sp, fontFeatureSettings = "tnum")
+
+private class Combo(val at: Offset, val n: Int)
+
+@Composable
+fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean = false) {
+    val app = PumpkyApp.instance
+    val game = app.game
+    val prefs = app.prefs
+    val s = game.state
+
+    var zen by remember { mutableStateOf(false) }
+    var goalOpen by remember { mutableStateOf(false) }
+    var alarmOpen by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var summary by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var bats by remember { mutableStateOf(false) }
+    val bursts = rememberBursts()
+    val combos = remember { mutableStateMapOf<Long, Combo>() }
+    val places = remember { HashMap<Int, LayoutCoordinates>() }
+    val hiding = remember { mutableStateMapOf<Int, Boolean>() }
+    var grown by remember { mutableStateOf<Int?>(null) }
+    var armed by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+
+    BackHandler(zen) { zen = false }
+
+    LaunchedEffect(Unit) {
+        game.fx.collect { fx ->
+            when (fx) {
+                is Game.Fx.Toast -> toast = fx.text
+                is Game.Fx.Grown -> grown = fx.id
+                Game.Fx.Bats -> bats = true
+                is Game.Fx.Popped -> {
+                    val at = places[fx.id]?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: return@collect
+                    val splat = if (fx.golden) GOLDEN_SPLAT else SKINS.skin(prefs.skin).splat
+                    bursts += Burst(at, splat, fx.golden, fx.combo, prefs.popPower)
+                    if (fx.combo >= 2) combos[System.nanoTime()] = Combo(at, fx.combo)
+                }
+            }
+        }
+    }
+    LaunchedEffect(toast) { if (toast != null) { delay(2600); toast = null } }
+    LaunchedEffect(s.allPopped, s.summaryShown) {
+        if (s.allPopped && !s.summaryShown) { delay(2200); game.summaryShown(); summary = true }
+    }
+
+    ForestScene(dim = if (zen) 0f else 0.18f, onTap = { if (zen) zen = false }) {
+        AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                TopBar(onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Нажми на экран, чтобы вернуться", "Just the forest. Tap the screen to return") })
+                BreakBar()
+                Grid(
+                    Modifier.weight(1f), hiding, places, grown, { grown = null },
+                    onPumpkin = { p ->
+                        if (!p.popped) {
+                            if (prefs.hidePopped) hiding[p.id] = true
+                            game.pop(p.id)
+                        } else {
+                            val t = System.currentTimeMillis()
+                            if (armed?.first == p.id && t - (armed?.second ?: 0) < 3000) { armed = null; toast = null; game.replant(p.id) }
+                            else { app.sfx.click(); armed = p.id to t; toast = tr("Нажми ещё раз, чтобы посадить заново (время обнулится)", "Tap again to replant (time resets)") }
+                        }
+                    },
+                    onEdit = { editing = it },
+                )
+                BottomBar(onTimer = { alarmOpen = true }, openStats, openMenu)
+            }
+        }
+        if (prefs.cat) GardenCat(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 6.dp else 66.dp), startCat)
+        BurstLayer(bursts)
+        combos.forEach { (key, c) -> androidx.compose.runtime.key(key) { ComboLabel(c) { combos.remove(key) } } }
+        if (bats) Bats { bats = false }
+
+        // «Вернуть» и подсказки
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 28.dp else 78.dp, start = 20.dp, end = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            toast?.let { Pill { Text(it, style = MaterialTheme.typography.labelMedium, color = Pal.Gold, textAlign = TextAlign.Center) } }
+            if (!zen) game.undo?.let {
+                Pill {
+                    Text(tr("Тыква лопнута", "Pumpkin popped"), style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.padding(6.dp))
+                    Text(
+                        tr("Вернуть", "Undo"), style = MaterialTheme.typography.labelMedium, color = Pal.Orange,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { hiding.remove(it.id); game.undoPop() }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (goalOpen) GoalDialog { goalOpen = false }
+    if (alarmOpen) AlarmDialog { alarmOpen = false }
+    editing?.let { id -> s.pumpkins.firstOrNull { it.id == id }?.let { EditDialog(it) { editing = null } } }
+    if (summary) SummaryDialog(onStay = { summary = false }, onNew = { summary = false; game.clearSession() })
+    SignalDialogs()
+}
+
+@Composable
+private fun Pill(content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.clip(shape).background(Color(0xF20A0E18)).border(1.dp, Color(0x8CFFB142), shape).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+@Composable
+private fun ComboLabel(c: Combo, onDone: () -> Unit) {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, androidx.compose.animation.core.tween(1300)); onDone() }
+    val d = LocalDensity.current
+    Text(
+        "x${c.n}!",
+        style = MaterialTheme.typography.displaySmall.copy(color = Color(0xFFFDE047), fontSize = 26.sp),
+        modifier = Modifier.offset { with(d) { IntOffset((c.at.x - 26.dp.toPx()).toInt(), (c.at.y - 62.dp.toPx() - 34.dp.toPx() * a.value).toInt()) } }
+            .graphicsLayer { val v = a.value; alpha = if (v < 0.2f) v * 5 else 1 - (v - 0.2f) / 0.8f; val k = if (v < 0.2f) 0.6f + v * 3.2f else 1.24f - v * 0.24f; scaleX = k; scaleY = k },
+    )
+}
+
+// ---------- Верхняя и нижняя полоски ----------
+
+private val Bar = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xB3111727)).border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(16.dp))
+
+@Composable
+private fun TopBar(onGoal: () -> Unit, onZen: () -> Unit) {
+    val app = PumpkyApp.instance
+    val s = app.game.state
+    val streak = s.stats.streak(app.game.today())
+    Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth().then(Bar).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("🎃 ${s.doneCount}/${s.pumpkins.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp), maxLines = 1)
+        if (streak > 1) Text(tr("📅 $streak дн.", "📅 $streak d"), style = MaterialTheme.typography.labelSmall, color = Pal.Muted, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        GoalChip(onGoal)
+        Spacer(Modifier.padding(3.dp))
+        IconBtn("🌲", tr("Спрятать карточки и смотреть на лес", "Hide the cards and watch the forest"), onZen)
+        IconBtn(if (app.prefs.muted) "🔇" else "🔊", tr("Звук", "Sound")) {
+            app.prefs.muted = !app.prefs.muted
+            if (!app.prefs.muted) app.music.userTurnedOn()
+            app.game.changed()
+        }
+    }
+}
+
+@Composable
+private fun IconBtn(icon: String, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp)).clickable { PumpkyApp.instance.sfx.click(); onClick() }.semantics { contentDescription = label }
+            .heightIn(min = 44.dp).padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(icon, fontSize = 18.sp) }
+}
+
+@Composable
+private fun GoalChip(onClick: () -> Unit) {
+    val game = PumpkyApp.instance.game
+    val s = game.state
+    val shape = RoundedCornerShape(12.dp)
+    val min = ((if (s.goalMin > 0) s.goalMs(game.now) else s.sessionMs(game.now)) / 60_000).toInt()
+    val part = if (s.goalMin > 0) (s.goalMs(game.now).toFloat() / (s.goalMin * 60_000f)).coerceIn(0f, 1f) else 0f
+    val paused = s.goalMin > 0 && s.goalSince == null
+    Column(
+        Modifier.clip(shape)
+            .background(Brush.linearGradient(if (part >= 0.5f) listOf(Color(0xD1EA580C), Color(0x7AF59E0B)) else listOf(Color(0x80B4530A), Color(0x40EA580C))))
+            .border(1.dp, if (paused) Color(0x6694A3B8) else Color(0xA6FBBF3C), shape)
+            .clickable { PumpkyApp.instance.sfx.click(); onClick() }.heightIn(min = 40.dp).padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            if (s.goalMin > 0) (if (paused) "❚❚ " else "🔥 ") + "$min / ${s.goalMin} " + tr("мин", "min")
+            else if (min > 0) "🔥 $min " + tr("мин", "min") else tr("🔥 Цель", "🔥 Goal"),
+            style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFF3C4), maxLines = 1,
+        )
+        if (s.goalMin > 0) androidx.compose.foundation.Canvas(Modifier.padding(top = 3.dp).width(84.dp).height(3.dp)) {
+            val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+            drawRoundRect(Color(0x33FFFFFF), cornerRadius = r)
+            if (part > 0f) drawRoundRect(Brush.horizontalGradient(listOf(Color(0xFFFF7A18), Color(0xFFFFD166))), size = size.copy(width = size.width * part.coerceAtLeast(0.05f)), cornerRadius = r)
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(onTimer: () -> Unit, openStats: () -> Unit, openMenu: () -> Unit) {
+    val app = PumpkyApp.instance
+    val s = app.game.state
+    Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp, top = 4.dp).fillMaxWidth().then(Bar).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val m = Modifier.weight(1f)
+        NavBtn("🎯", tr("Фокус", "Focus"), m, app.prefs.focus) { app.prefs.focus = !app.prefs.focus }
+        val left = s.alarmAt?.let { GameLogic.short((it - app.game.now + 999).coerceAtLeast(0)) }
+        NavBtn("⏱️", left ?: tr("Таймер", "Timer"), m, left != null, onTimer)
+        NavBtn("＋", tr("Тыква", "Pumpkin"), m, false) { app.game.add() }
+        NavBtn("📊", tr("Статы", "Stats"), m, false, openStats)
+        NavBtn("⚙️", tr("Меню", "Menu"), m, false, openMenu)
+    }
+}
+
+@Composable
+private fun NavBtn(icon: String, label: String, modifier: Modifier, active: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(if (active) Color(0x33FF9F43) else Color.Transparent)
+            .clickable { PumpkyApp.instance.sfx.click(); onClick() }.padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(icon, fontSize = 18.sp, color = Pal.Orange, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = if (active) Pal.Gold else Pal.Soft, maxLines = 1)
+    }
+}
+
+/** Полоска перерыва помидоро. */
+@Composable
+private fun BreakBar() {
+    val game = PumpkyApp.instance.game
+    val until = game.state.breakUntil ?: return
+    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().then(Bar).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("☕ Перерыв", "☕ Break") + "  " + GameLogic.short((until - game.now + 999).coerceAtLeast(0)), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Pal.Gold)
+        GhostButton(tr("Пропустить", "Skip")) { game.resumeAfterBreak() }
+    }
+}
+
+// ---------- Поляна ----------
+
+@Composable
+private fun Grid(
+    modifier: Modifier, hiding: MutableMap<Int, Boolean>, places: HashMap<Int, LayoutCoordinates>, grown: Int?, onGrown: () -> Unit,
+    onPumpkin: (Pumpkin) -> Unit, onEdit: (Int) -> Unit,
+) {
+    val app = PumpkyApp.instance
+    val game = app.game
+    val s = game.state
+    val grid = rememberLazyGridState()
+    val list = if (app.prefs.hidePopped) s.pumpkins.filter { !it.popped || hiding[it.id] == true } else s.pumpkins
+    val dimOthers = app.prefs.focus && s.anyRunning
+
+    var dragId by remember { mutableStateOf<Int?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    var scroll by remember { mutableFloatStateOf(0f) }
+    val dragging = dragId != null
+    val clock = rememberForestClock()
+    val tap by rememberUpdatedState(onPumpkin)
+
+    fun itemAt(o: Offset) = grid.layoutInfo.visibleItemsInfo.firstOrNull {
+        val y = o.y + grid.layoutInfo.viewportStartOffset
+        o.x >= it.offset.x && o.x < it.offset.x + it.size.width && y >= it.offset.y && y < it.offset.y + it.size.height
+    }
+
+    fun swapUnderFinger() {
+        val id = dragId ?: return
+        val target = itemAt(finger)?.key as? Int ?: return
+        if (target != id) game.swap(id, target)
+    }
+
+    LaunchedEffect(dragging) { while (dragId != null) { if (scroll != 0f) { grid.scrollBy(scroll); swapUnderFinger() }; delay(16) } }
+    LaunchedEffect(s.pumpkins.size) { if (grown != null && grown == s.pumpkins.lastOrNull()?.id) grid.animateScrollToItem(list.lastIndex.coerceAtLeast(0)) }
+
+    if (list.isEmpty()) {
+        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(tr("Все тыквы лопнуты и спрятаны 🎃", "All pumpkins are popped and hidden 🎃"), style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+
+    LazyVerticalGrid(
+        GridCells.Adaptive(102.dp), state = grid, userScrollEnabled = !dragging,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { o ->
+                    itemAt(o)?.let { info ->
+                        dragId = info.key as Int; finger = o
+                        grab = Offset(o.x - info.offset.x, o.y - info.offset.y); app.sfx.click()
+                    }
+                },
+                onDrag = { ch, d ->
+                    ch.consume(); finger += d
+                    val edge = 70f * this.density
+                    scroll = when { finger.y < edge -> -9f * this.density / 2; finger.y > size.height - edge -> 9f * this.density / 2; else -> 0f }
+                    swapUnderFinger()
+                },
+                onDragEnd = { dragId = null; scroll = 0f; game.changed() },
+                onDragCancel = { dragId = null; scroll = 0f; game.changed() },
+            )
+        },
+    ) {
+        items(list, key = { it.id }) { p ->
+            val dragged = p.id == dragId
+            PumpkinCard(
+                p, game.titleOf(s, p), p.title.isBlank(), dimmed = dimOthers && !p.running, dragged = dragged,
+                modifier = (if (dragged) Modifier.zIndex(2f).graphicsLayer {
+                    val info = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == p.id }
+                    if (info != null) { translationX = finger.x - grab.x - info.offset.x; translationY = finger.y - grab.y - info.offset.y }
+                    scaleX = 1.05f; scaleY = 1.05f
+                } else Modifier.animateItem()),
+                hidingNow = hiding[p.id] == true, onHidden = { hiding.remove(p.id) },
+                grow = grown == p.id, onGrown = onGrown,
+                onPlace = { places[p.id] = it }, clock = clock,
+                // отпустили после перетаскивания — это не нажатие
+                onPumpkin = { if (dragId == null) tap(p) }, onTimer = { if (dragId == null) { app.sfx.click(); game.toggle(p.id) } },
+                onTitle = { if (dragId == null) { app.sfx.click(); onEdit(p.id) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PumpkinCard(
+    p: Pumpkin, title: String, placeholder: Boolean, dimmed: Boolean, dragged: Boolean, modifier: Modifier,
+    hidingNow: Boolean, onHidden: () -> Unit, grow: Boolean, onGrown: () -> Unit, onPlace: (LayoutCoordinates) -> Unit,
+    clock: () -> Float, onPumpkin: () -> Unit, onTimer: () -> Unit, onTitle: () -> Unit,
+) {
+    val app = PumpkyApp.instance
+    val game = app.game
+    val skin = SKINS.skin(app.prefs.skin)
+    val seed = p.id
+    val pop = remember { Animatable(1f) }
+    val fade = remember { Animatable(1f) }
+    LaunchedEffect(grow) {
+        if (grow) { pop.snapTo(0.35f); pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)); onGrown() }
+    }
+    LaunchedEffect(hidingNow, p.popped) {
+        if (hidingNow && p.popped) { delay(1700); fade.animateTo(0f, androidx.compose.animation.core.tween(600)); onHidden() } else fade.snapTo(1f)
+    }
+    val border = when { dragged -> Color(0xFFFDE047); p.running -> Color(0xA6FF9F43); p.popped -> Color(0x3394A3B8); else -> Color(0x42FFB142) }
+    val quiet = remember { MutableInteractionSource() }
+
+    Column(
+        modifier.alpha(if (dimmed) 0.32f else 1f).graphicsLayer { alpha = fade.value }
+            .clip(CardShape).background(if (p.popped) Color(0x8C0D111C) else if (p.running) Color(0xCC181C2C) else Color(0xA6101626))
+            .border(if (p.running || dragged) 1.5.dp else 1.dp, border, CardShape).padding(7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val ms = p.ms(if (p.running) game.now else 0L)
+        PumpkinPicture(
+            p, skin, grow = if (p.popped) 0f else (ms.toFloat() / GameLogic.CANDLE_MS).coerceIn(0f, 1f), candle = !p.popped && ms >= GameLogic.CANDLE_MS,
+            modifier = Modifier.fillMaxWidth().height(74.dp).onGloballyPositioned(onPlace)
+                .graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = if (p.popped) 0.75f else 1f }
+                .clickable(quiet, null, onClick = onPumpkin)
+                .semantics { contentDescription = if (p.popped) tr("Посадить заново: ", "Replant: ") + title else tr("Лопнуть: ", "Pop: ") + title },
+            angle = { val per = 3f + (seed % 5) * 0.35f; 2.5f * sin(2 * PI.toFloat() * (clock() / per + (seed % 7) * 0.13f)) },
+            glow = { if (p.running) 0.55f + 0.45f * sin(clock() * 2.6f) else 0f },
+        )
+        val pill = RoundedCornerShape(10.dp)
+        Box(
+            Modifier.fillMaxWidth().clip(pill).background(if (p.popped) Color(0x2E10B981) else if (p.running) Color(0x33FF9F43) else Color(0x8F0A0E18))
+                .border(1.dp, if (p.running) Color(0xA6FFB142) else if (p.popped) Color.Transparent else Color(0x29FFFFFF), pill)
+                .clickable(enabled = !p.popped, onClick = onTimer).heightIn(min = 36.dp).padding(horizontal = 4.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                (if (p.popped) "✓ " else if (p.running) "❚❚ " else "▶ ") + GameLogic.short(ms), style = Digits, maxLines = 1,
+                color = if (p.popped) Color(0xFF6EE7B7) else if (p.running) Pal.Amber else Pal.Text,
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x610A0E18)).clickable(onClick = onTitle)
+                .heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                title, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp, fontStyle = if (placeholder) FontStyle.Italic else FontStyle.Normal),
+                color = if (placeholder) Color(0x99E2E8F0) else Pal.Text,
+            )
+        }
+    }
+}
+
+fun clockTime(wall: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(wall))
