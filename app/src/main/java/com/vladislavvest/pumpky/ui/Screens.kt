@@ -226,8 +226,8 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 ToggleRow(tr("Музыка", "Music"), p.music) { p.music = it; if (it) app.music.userTurnedOn(); sound() }
                 if (p.music) {
                     SliderRow(tr("Громкость музыки", "Music volume"), p.musicVolume, 0..100, onDone = ::sound) { p.musicVolume = it; app.music.applyVolume() }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TRACKS.forEach { t -> Chip(if (L.en) t.en else t.ru, p.track == t.id, Modifier.weight(1f)) { p.track = t.id; sound() } }
+                    if (TRACKS.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TRACKS.forEach { t -> Chip(if (L.en) t.en else t.ru, app.music.playing == t.id, Modifier.weight(1f)) { p.track = t.id; sound() } }
                     }
                     Spacer(Modifier.height(8.dp))
                     if (own.hasTrack) {
@@ -441,7 +441,7 @@ fun StatsScreen(onBack: () -> Unit) {
             Tile(tr("Золотых", "Golden"), "${st.golden} ✨", tr("одна из 50", "one in 50"), Modifier.weight(1f))
         }
         Section(tr("Последние 7 дней, минуты", "Last 7 days, minutes")) { WeekChart((6 downTo 0).map { today - it to ((st.days[today - it]?.ms ?: 0) / 60_000).toInt() }) }
-        val track = st.trackMs.maxByOrNull { it.value }?.key?.let { id -> if (id == Own.TRACK) com.vladislavvest.pumpky.data.Track(id, app.prefs.ownTrackName.ifBlank { "Свой трек" }, app.prefs.ownTrackName.ifBlank { "My track" }) else TRACKS.firstOrNull { it.id == id } }
+        val track = st.trackMs.filterKeys { k -> k == Own.TRACK || TRACKS.any { it.id == k } }.maxByOrNull { it.value }?.key?.let { id -> if (id == Own.TRACK) com.vladislavvest.pumpky.data.Track(id, app.prefs.ownTrackName.ifBlank { "Свой трек" }, app.prefs.ownTrackName.ifBlank { "My track" }, 0) else TRACKS.firstOrNull { it.id == id } }
         val skin = st.skinPops.filterValues { it > 0 }.maxByOrNull { it.value }?.key?.let { id -> SKINS.firstOrNull { it.id == id } }
         if (track != null || skin != null) Panel(Modifier.fillMaxWidth()) {
             track?.let { Fact(tr("Любимый трек", "Favourite track"), if (L.en) it.en else it.ru) }

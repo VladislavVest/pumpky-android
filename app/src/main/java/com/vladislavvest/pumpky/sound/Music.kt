@@ -12,7 +12,7 @@ import android.net.Uri
 import android.os.PowerManager
 import com.vladislavvest.pumpky.Own
 import com.vladislavvest.pumpky.PumpkyApp
-import com.vladislavvest.pumpky.R
+import com.vladislavvest.pumpky.data.builtInTrack
 import com.vladislavvest.pumpky.notify.MusicService
 
 /**
@@ -48,7 +48,12 @@ class Music(private val app: PumpkyApp) {
         }, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     }
 
-    val enabled: Boolean get() = app.prefs.run { music && !muted && volume > 0 && musicVolume > 0 }
+    private val ownChosen: Boolean get() = app.prefs.track == Own.TRACK && app.own.hasTrack
+
+    /** Что играет: свой трек или встроенная мелодия. null, если играть нечего. */
+    val playing: String? get() = if (ownChosen) Own.TRACK else builtInTrack(app.prefs.track)?.id
+
+    val enabled: Boolean get() = app.prefs.run { music && !muted && volume > 0 && musicVolume > 0 } && playing != null
 
     /** Нужна ли музыка с погашенным экраном: тогда её держит служба с уведомлением. */
     val wantsService: Boolean get() = enabled && active && app.prefs.musicInBackground && app.game.world.anyRunning
@@ -72,18 +77,17 @@ class Music(private val app: PumpkyApp) {
             hasFocus = am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             if (!hasFocus) return
         }
-        val track = app.prefs.track
-        val own = track == Own.TRACK && app.own.hasTrack
-        val key = if (own) "own${app.own.trackVersion}" else track
+        val own = ownChosen
+        val track = if (own) null else builtInTrack(app.prefs.track) ?: return
+        val key = track?.id ?: "own${app.own.trackVersion}"
         runCatching {
             if (player == null || loadedTrack != key) {
                 player?.release()
-                val res = if (track == "main-witch") R.raw.music_witch else R.raw.music_main
                 player = MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK)
-                    if (own) setDataSource(app.own.trackFile.path)
-                    else setDataSource(app, Uri.parse("android.resource://${app.packageName}/$res"))
+                    if (track == null) setDataSource(app.own.trackFile.path)
+                    else setDataSource(app, Uri.parse("android.resource://${app.packageName}/${track.res}"))
                     isLooping = true
                     prepare()
                 }

@@ -2,7 +2,9 @@ package com.vladislavvest.pumpky.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.RawRes
 import androidx.compose.runtime.mutableStateOf
+import com.vladislavvest.pumpky.Own
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -33,7 +35,7 @@ class Prefs(ctx: Context) {
     var sfx by bool("sfx", true)
     var music by bool("music", true)
     var musicVolume by int("musicVolume", 35)
-    var track by str("track", "main-d")
+    var track by str("track", "")
     var ownTrackName by str("ownTrackName", "", false)
     var musicInBackground by bool("musicInBackground", true)
     var weatherVolume by int("weatherVolume", 70)
@@ -70,12 +72,16 @@ class Prefs(ctx: Context) {
 
     fun reset() = resets.forEach { it() }
 
-    val rules: Rules get() = Rules(pomodoro, pomoWork, pomoBreak, if (music && !muted && musicVolume > 0 && volume > 0) track else null)
+    /** Что считать в статистике: свой трек или встроенная мелодия. */
+    private val trackId: String? get() = if (track == Own.TRACK) track else builtInTrack(track)?.id
+
+    val rules: Rules get() = Rules(pomodoro, pomoWork, pomoBreak, if (music && !muted && musicVolume > 0 && volume > 0) trackId else null)
 }
 
-data class Track(val id: String, val ru: String, val en: String)
+data class Track(val id: String, val ru: String, val en: String, @RawRes val res: Int)
 
-val TRACKS = listOf(
-    Track("main-d", "Главная тема", "Main Theme"),
-    Track("main-witch", "Ведьмин лес", "Witch Forest"),
-)
+/** Встроенная музыка: первая играет по умолчанию. Только записи со свободной лицензией, автор указан в SOUND_CREDITS.md. */
+val TRACKS = listOf<Track>()
+
+/** Выбранная встроенная мелодия. Если её больше нет, играет первая. */
+fun builtInTrack(id: String): Track? = TRACKS.firstOrNull { it.id == id } ?: TRACKS.firstOrNull()
