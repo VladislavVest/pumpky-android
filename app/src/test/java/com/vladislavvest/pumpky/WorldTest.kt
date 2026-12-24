@@ -92,4 +92,10 @@ class WorldTest {
         val (w, ev) = World.of(s).go(70 * min, r)
         assertEquals(one, w.view()); assertEquals(sig, ev.map { it.signal })
     }
+
+    @Test fun everyGladeHasItsOwnLook() {
+        assertEquals(listOf("forest", "hut", "stairs", "ravens", "mill"), (1..World.MAX).map { GameState(id = it).look })
+        assertEquals("mill", GameState(id = 1, scene = "mill").look)
+        assertEquals("own", GameState(id = 2, scene = "own").look)
+    }
 }

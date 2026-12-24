@@ -389,6 +389,14 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "golden" -> tr("Золотоискатель", "Gold digger") to tr("Лопни золотую тыкву", "Pop a golden pumpkin")
     "streak7" -> tr("Неделя в лесу", "A week in the woods") to tr("7 дней подряд с тыквами", "7 days in a row with pumpkins")
     "combo" -> tr("Комбо x3", "Combo x3") to tr("Лопни 3 тыквы подряд, каждую не позже 10 секунд", "Pop 3 pumpkins in a row within 10 seconds each")
+    "hut_eyes" -> tr("Кто в избушке?", "Who's in the hut?") to tr("Погаси свет в окне и подожди", "Turn off the window light and wait")
+    "hut_dance" -> tr("Избушка, повернись!", "Dance, little hut!") to tr("Постучи в избушку три раза", "Knock on the hut three times")
+    "stairs_guest" -> tr("Гость с фонарём", "The lantern guest") to tr("Погаси все факелы на лестнице", "Put out every torch on the stairs")
+    "ravens_fly" -> tr("Кыш!", "Shoo!") to tr("Спугни стаю воронов", "Scare off the ravens")
+    "ravens_gaze" -> tr("Он проснулся", "He woke up") to tr("Позови фигуру под деревом три раза", "Call the figure under the tree three times")
+    "crowbox_hello" -> tr("Привет из Crowbox", "Hello from Crowbox") to tr("Поймай ворона со скриншотом", "Catch the raven with a screenshot")
+    "mill_shadow" -> tr("Мельник дома", "The miller is home") to tr("Загляни в окно мельницы", "Peek into the mill window")
+    "mill_steps" -> tr("Чьи это следы?", "Whose footprints?") to tr("Наступи на следы три раза", "Tap the footprints three times")
     else -> tr("Кто здесь?", "Who's there?") to tr("Найди пасхалку", "Find the easter egg")
 }
 

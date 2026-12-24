@@ -59,13 +59,21 @@ data class Stats(
 }
 
 const val OWN_SCENE = "own"
+const val FOREST_SCENE = "forest"
+const val HUT_SCENE = "hut"
+const val STAIRS_SCENE = "stairs"
+const val RAVENS_SCENE = "ravens"
+const val MILL_SCENE = "mill"
+
+/** Виды по порядку полян: у первой лес, у второй избушка и так далее. */
+val SCENES = listOf(FOREST_SCENE, HUT_SCENE, STAIRS_SCENE, RAVENS_SCENE, MILL_SCENE)
 
 @Serializable
 data class GameState(
     /** Номер и название поляны. */
     val id: Int = 1,
     val name: String = "",
-    /** Вид поляны: пусто — ночной лес, [OWN_SCENE] — своя картинка. */
+    /** Вид поляны: один из [SCENES] или своя картинка [OWN_SCENE]. Пусто — ещё не выбирали, см. [look]. */
     val scene: String = "",
     val pumpkins: List<Pumpkin> = emptyList(),
     val summaryShown: Boolean = false,
@@ -92,6 +100,9 @@ data class GameState(
     val anyRunning: Boolean get() = pumpkins.any { it.running }
     val doneCount: Int get() = pumpkins.count { it.popped }
     val allPopped: Boolean get() = pumpkins.isNotEmpty() && pumpkins.all { it.popped }
+    /** Пока человек не выбрал вид сам, у каждой поляны свой по порядку. */
+    val look: String get() = scene.ifEmpty { SCENES[(id - 1).coerceIn(SCENES.indices)] }
+
     fun goalMs(now: Long): Long = goalBaseMs + when {
         goalSince == null -> 0
         goalByWork -> if (anyRunning) (now - at).coerceAtLeast(0) else 0
@@ -117,7 +128,7 @@ object GameLogic {
     const val CANDLE_MS = 25 * 60_000L
 
     val ACHIEVEMENTS = listOf(
-        "first_pop", "ten_today", "hour_nonstop", "night_shift", "marathon", "golden", "streak7", "combo", "ghost",
+        "first_pop", "ten_today", "hour_nonstop", "night_shift", "marathon", "golden", "streak7", "combo", "ghost", "hut_eyes", "hut_dance", "stairs_guest", "ravens_fly", "ravens_gaze", "crowbox_hello", "mill_shadow", "mill_steps",
     )
 
     fun dayOf(wall: Long, zone: ZoneId): Long = Instant.ofEpochMilli(wall).atZone(zone).toLocalDate().toEpochDay()

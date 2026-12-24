@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.vladislavvest.pumpky.data.OWN_SCENE
+import com.vladislavvest.pumpky.ui.Living
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +27,13 @@ class Own(private val app: PumpkyApp) {
     val trackFile = File(app.filesDir, "own_track")
 
     val forest: ImageBitmap by lazy { BitmapFactory.decodeResource(app.resources, R.drawable.forest).asImageBitmap() }
+
+    /** Где на картинке леса видно небо. */
+    val forestSky: ImageBitmap by lazy { BitmapFactory.decodeResource(app.resources, R.drawable.forest_sky).asImageBitmap() }
+
+    /** Живая сцена. Держим в памяти только ту, что на экране. */
+    private var living: Pair<String, Living?>? = null
+    fun living(look: String): Living? = living?.takeIf { it.first == look }?.second ?: Living.of(app.resources, look).also { living = look to it }
 
     /** Картинка вместо леса, null — обычный лес. */
     var background by mutableStateOf<ImageBitmap?>(null); private set
@@ -40,15 +48,16 @@ class Own(private val app: PumpkyApp) {
     fun sync() {
         val id = app.game.world.current
         hasBackground = bgFile(id).exists()
-        if (app.game.state.scene != OWN_SCENE || !hasBackground) { background = null; return }
+        if (app.game.state.look != OWN_SCENE || !hasBackground) { background = null; return }
         app.scope.launch {
             val b = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(bgFile(id).path)?.asImageBitmap() }.getOrNull() }
             withContext(Dispatchers.Main) { if (app.game.world.current == id && app.game.state.scene == OWN_SCENE) background = b }
         }
     }
 
-    fun showBackground(on: Boolean) {
-        app.game.setScene(app.game.world.current, if (on && hasBackground) OWN_SCENE else "")
+    /** Выбрать вид открытой поляны. */
+    fun show(scene: String) {
+        app.game.setScene(app.game.world.current, scene)
         sync()
     }
 

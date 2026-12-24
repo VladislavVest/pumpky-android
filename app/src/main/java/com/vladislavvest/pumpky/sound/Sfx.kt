@@ -20,6 +20,12 @@ class Sfx(private val app: PumpkyApp) {
     private val winds = intArrayOf(R.raw.wind1, R.raw.wind2).map { pool.load(app, it, 1) }
     private val click = pool.load(app, R.raw.click, 1)
     private val openId = pool.load(app, R.raw.open, 1)
+    private val creakId = pool.load(app, R.raw.creak, 1)
+    private val stompId = pool.load(app, R.raw.stomp, 1)
+    private val cawId = pool.load(app, R.raw.caw, 1)
+    private val wingsId = pool.load(app, R.raw.wings, 1)
+    private val fireId = pool.load(app, R.raw.fire, 1)
+    private val snowId = pool.load(app, R.raw.snow, 1)
     private val grow = pool.load(app, R.raw.grow, 1)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
@@ -56,6 +62,27 @@ class Sfx(private val app: PumpkyApp) {
     fun open() = play(openId, 0.13f)
     fun grow() = play(grow, 0.5f)
     fun purr() = play(purr, 0.7f)
+
+    /** Избушка: свет, скрип досок, шаг лапой, кто-то в темноте. */
+    fun light() = play(click, 0.16f, 0.7f)
+    fun knock() = play(stompId, 0.18f, 1.7f)
+    fun creak() = play(creakId, 0.22f, 0.8f + (Math.random() * 0.3).toFloat())
+    fun stomp() { play(stompId, 0.6f, 0.9f + (Math.random() * 0.2).toFloat()); vibrate(longArrayOf(0, 35)) }
+    fun whisper() = play(winds.random(), 0.35f, 0.7f)
+
+    /** Факелы. */
+    fun putOut() = play(fireId, 0.35f, 1.3f)
+    fun ignite() = play(fireId, 0.45f, 0.75f)
+
+    /** Вороны: [k] — насколько близко. */
+    fun caw(k: Float = 1f) = play(cawId, 0.35f * k, 0.82f + (Math.random() * 0.35).toFloat())
+    fun wings() = play(wingsId, 0.5f)
+    fun swarm() { play(wingsId, 0.9f, 0.8f); play(wingsId, 0.8f, 1.2f); vibrate(longArrayOf(0, 60, 60, 60, 60, 120)) }
+
+    /** Мельница: порыв ветра, шаги по снегу, кто-то дышит рядом. */
+    fun gust() = play(winds.random(), 0.45f, 0.9f)
+    fun snow(k: Float) = play(snowId, 0.6f * k, 0.88f + (Math.random() * 0.2).toFloat())
+    fun breath() { play(winds.random(), 0.6f, 0.5f); vibrate(longArrayOf(0, 40, 130, 60)) }
 
     /** Взяли карточку в руку или донесли до корзины. */
     fun lift() { click(); vibrate(longArrayOf(0, 18)) }

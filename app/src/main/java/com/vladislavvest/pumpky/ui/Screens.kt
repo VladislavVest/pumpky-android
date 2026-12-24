@@ -60,8 +60,15 @@ import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.achievementText
 import com.vladislavvest.pumpky.data.GameLogic
+import com.vladislavvest.pumpky.data.HUT_SCENE
+import com.vladislavvest.pumpky.data.MILL_SCENE
+import com.vladislavvest.pumpky.data.RAVENS_SCENE
+import com.vladislavvest.pumpky.data.SCENES
+import com.vladislavvest.pumpky.data.STAIRS_SCENE
+import com.vladislavvest.pumpky.data.OWN_SCENE
 import com.vladislavvest.pumpky.data.Pumpkin
 import com.vladislavvest.pumpky.data.SKINS
+import com.vladislavvest.pumpky.data.skin
 import com.vladislavvest.pumpky.data.TRACKS
 import com.vladislavvest.pumpky.notify.Notifier
 import com.vladislavvest.pumpky.tr
@@ -97,7 +104,7 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
         ) {
             GladeTabs { gladesOpen = true }
             Spacer(Modifier.height(if (several) 186.dp else 230.dp))
-            Image(painterResource(R.drawable.logo), null, Modifier.size(92.dp))
+            PumpkinPicture(remember { Pumpkin(1) }, SKINS.skin(app.prefs.skin), 0f, false, Modifier.size(104.dp))
             Text(if (several) app.game.gladeName(app.game.state) else "Pumpky", style = MaterialTheme.typography.displaySmall.copy(fontSize = if (several) 26.sp else 32.sp), textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             Panel(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
@@ -164,6 +171,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     var askNew by remember { mutableStateOf(false) }
     var askReset by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var rights by remember { mutableStateOf(false) }
     var glades by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
     fun sound() = game.changed()
@@ -244,9 +252,10 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 SliderRow(tr("🌧️ Дождь", "🌧️ Rain"), p.rain, 0..100, { if (it == 0) tr("выкл", "off") else "$it%" }) { p.rain = it }
             }
             Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(tr("Лес", "Forest"), own.background == null, Modifier.weight(1f)) { own.showBackground(false) }
-                    if (own.hasBackground) Chip(tr("Свой", "My own"), own.background != null, Modifier.weight(1f)) { own.showBackground(true) }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val look = if (own.background != null) OWN_SCENE else game.state.look
+                    SCENES.forEach { id -> Chip(sceneName(id), look == id) { own.show(id) } }
+                    if (own.hasBackground) Chip(tr("Свой", "My own"), look == OWN_SCENE) { own.show(OWN_SCENE) }
                 }
                 Spacer(Modifier.height(8.dp))
                 GhostButton(
@@ -275,6 +284,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 LinkRow(tr("❓ Как всё устроено", "❓ How it works")) { about = true }
                 LinkRow(tr("🖥 Pumpky для компьютера", "🖥 Pumpky for desktop"), tr("Тот же лес для Windows", "The same forest for Windows")) { PumpkyApp.open(ctx, PumpkyApp.DESKTOP_URL) }
                 LinkRow(tr("🔒 Политика конфиденциальности", "🔒 Privacy policy"), tr("Коротко: мы ничего о тебе не собираем", "In short: we collect nothing about you")) { PumpkyApp.open(ctx, PumpkyApp.PRIVACY_URL) }
+                LinkRow(tr("©️ Права и лицензии", "©️ Rights and licenses"), tr("Что можно, что нельзя и чьи шрифты", "What is allowed and whose fonts these are")) { rights = true }
                 LinkRow(tr("↺ Настройки по умолчанию", "↺ Default settings"), color = Pal.Muted) { askReset = true }
             }
         }
@@ -287,7 +297,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
                 LinkRow(tr("🏞️ Поляны", "🏞️ Gardens"), tr("Сегодня, месяц, учёба: до 5 штук", "Today, month, study: up to 5")) { glades = true }
                 LinkRow(tr("🎃 Тыквы", "🎃 Pumpkins"), tr("Скины, золотые, комбо, вибрация", "Skins, golden, combo, vibration")) { app.sfx.open(); part = "pumpkins" }
-                LinkRow(tr("🌲 Лес и погода", "🌲 Forest and weather"), tr("Снег, дождь, листики, свой фон, котик", "Snow, rain, leaves, own background, cat")) { app.sfx.open(); part = "forest" }
+                LinkRow(tr("🌲 Лес и погода", "🌲 Forest and weather"), tr("Сцены, снег, дождь, листики, котик", "Scenes, snow, rain, leaves, cat")) { app.sfx.open(); part = "forest" }
                 LinkRow(tr("🔊 Звук и музыка", "🔊 Sound and music"), tr("Громкость, свой трек", "Volume, own track")) { app.sfx.open(); part = "sound" }
                 LinkRow(tr("🍅 Помидоро", "🍅 Pomodoro"), tr("Перерывы сами", "Automatic breaks")) { app.sfx.open(); part = "pomodoro" }
                 Spacer(Modifier.height(6.dp))
@@ -305,6 +315,10 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
             PrimaryButton(tr("🧡 Поддержать автора", "🧡 Support the author"), Modifier.fillMaxWidth()) { PumpkyApp.open(ctx, PumpkyApp.SUPPORT_URL) }
             Text("Pumpky ${BuildConfig.VERSION_NAME} · Vestimo Studio", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text(
+                tr("© 2026 Vestimo Studio. Все права защищены. Копировать, изменять и продавать без разрешения автора нельзя.", "© 2026 Vestimo Studio. All rights reserved. No copying, modifying or selling without the author's permission."),
+                Modifier.fillMaxWidth().clickable { app.sfx.click(); rights = true }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = Pal.Muted, textAlign = TextAlign.Center,
+            )
         }
     } }
 
@@ -317,8 +331,38 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
     if (askReset) Confirm(
         tr("Вернуть настройки?", "Reset settings?"), tr("Звук, лес и скин станут как в начале. Тыквы и статистика останутся.", "Sound, forest and skin go back to defaults. Pumpkins and stats stay."),
         tr("Вернуть", "Reset"), { askReset = false },
-    ) { askReset = false; p.reset(); own.showBackground(false); L.apply(p.lang); game.rulesChanged() }
+    ) { askReset = false; p.reset(); own.show(""); L.apply(p.lang); game.rulesChanged() }
     if (about) AboutDialog { about = false }
+    if (rights) RightsDialog { rights = false }
+}
+
+/** Права на Pumpky и лицензии чужих частей. Тексты лежат в res/raw. */
+@Composable
+private fun RightsDialog(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var full by remember { mutableStateOf<Int?>(null) }
+    ForestDialog(onClose) {
+        DialogTitle(tr("Права и лицензии", "Rights and licenses"))
+        full.let { id ->
+            if (id == null) {
+                DialogText(tr(
+                    "© 2026 Vestimo Studio. Все права защищены.\n\nPumpky можно бесплатно скачивать и использовать. Копировать, изменять, продавать и распространять программу или её части без письменного разрешения автора нельзя.\n\nЧужие части остаются под своими лицензиями: шрифты Comfortaa и Unbounded (SIL OFL 1.1), библиотеки Android и Kotlin (Apache 2.0). Гром и карканье: xUMR, WuxiaScrub, Jofae (CC0).",
+                    "© 2026 Vestimo Studio. All rights reserved.\n\nPumpky is free to download and use. Copying, modifying, selling or distributing the app or its parts without the author's written permission is not allowed.\n\nThird-party parts keep their own licenses: Comfortaa and Unbounded fonts (SIL OFL 1.1), Android and Kotlin libraries (Apache 2.0). Thunder and caws: xUMR, WuxiaScrub, Jofae (CC0).",
+                ))
+                GhostButton(tr("Лицензия шрифтов", "Font license"), Modifier.fillMaxWidth()) { full = R.raw.license_ofl }
+                GhostButton(tr("Лицензия библиотек", "Library license"), Modifier.fillMaxWidth()) { full = R.raw.license_apache }
+            } else Text(remember(id) { ctx.resources.openRawResource(id).bufferedReader().use { it.readText() } }, style = MaterialTheme.typography.bodySmall)
+        }
+        PrimaryButton(if (full == null) tr("Понятно", "Got it") else tr("Назад", "Back"), Modifier.fillMaxWidth()) { if (full == null) onClose() else full = null }
+    }
+}
+
+private fun sceneName(id: String): String = when (id) {
+    HUT_SCENE -> tr("Избушка", "Hut")
+    STAIRS_SCENE -> tr("Лестница", "Stairs")
+    RAVENS_SCENE -> tr("Вороны", "Ravens")
+    MILL_SCENE -> tr("Мельница", "Mill")
+    else -> tr("Лес", "Forest")
 }
 
 @Composable

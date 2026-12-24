@@ -133,7 +133,11 @@ private const val MOON_Y = 0.157f
 private const val IMG_W = 1100f
 private const val IMG_H = 2079f
 
-private fun moonAt(size: Size): Pair<Offset, Float> {
+private fun moonAt(size: Size, living: Living?): Pair<Offset, Float> {
+    if (living != null) {
+        val f = living.fit(size)
+        return living.moon?.let { f.toScreen(it.x, it.y) to living.moonR * f.k } ?: (Offset.Zero to 0f)
+    }
     val k = maxOf(size.width / IMG_W, size.height / IMG_H)
     return Offset(size.width / 2 + (MOON_X - 0.5f) * IMG_W * k, size.height / 2 + (MOON_Y - 0.5f) * IMG_H * k) to 122f * k
 }
@@ -149,7 +153,16 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     val clock = rememberForestClock()
     val scope = rememberCoroutineScope()
     val own = app.own.background
-    val scene = own ?: app.own.forest
+    val look = app.game.state.look
+    val living = remember(own != null, look) { if (own == null) app.own.living(look) else null }
+    val stage = remember {
+        object : Stage {
+            override val sfx get() = app.sfx
+            override fun achieve(key: String) = app.game.achieve(key)
+            override fun after(ms: Long, f: () -> Unit) { scope.launch { delay(ms); f() } }
+        }
+    }
+    val scene = own ?: living?.image ?: app.own.forest
     val flies = remember(prefs.fireflies) { List(prefs.fireflies) { Firefly(it) } }
     val leaves = remember(prefs.leaves) { Random(7).let { r -> List(prefs.leaves) { Leaf(it, r) } } }
     val petals = remember(prefs.petals) { Random(23).let { r -> List(prefs.petals * 2) { Leaf(it, r, 0.62f) } } }
@@ -157,40 +170,54 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     val raining = prefs.rain > 0
     val rain = Rain.shared
     val drops = remember(raining, scene) { if (raining) Rain.looks(scene) else emptyList() }
-    var moonTaps by remember { mutableStateOf(listOf<Float>()) }
+    val moonTaps = remember { Taps(3) }
     var bolt by remember { mutableStateOf<Bolt?>(null) }
     var last by remember { mutableFloatStateOf(0f) }
+    var livingLast by remember { mutableFloatStateOf(0f) }
     var ghost by remember { mutableStateOf(false) }
 
     LaunchedEffect(prefs.rain, prefs.muted, prefs.sfx, prefs.volume, prefs.weatherVolume) { app.sfx.syncRain() }
 
     Box(
-        modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap, own) {
+        modifier.fillMaxSize().background(Pal.Night).pointerInput(flies, onTap, own, living) {
             detectTapGestures { p ->
                 val t = clock()
                 val near = flies.minByOrNull { hypot(it.pos.x - p.x, it.pos.y - p.y) }
-                val (moon, r) = moonAt(Size(size.width.toFloat(), size.height.toFloat()))
+                val screen = Size(size.width.toFloat(), size.height.toFloat())
+                val (moon, r) = moonAt(screen, living)
                 if (near != null && hypot(near.pos.x - p.x, near.pos.y - p.y) < 34.dp2px(density)) {
                     near.burstAt = t; near.boostUntil = t + 2.2f; near.theme = BURSTS.indices.random()
                     app.sfx.firefly()
-                } else if (own == null && hypot(moon.x - p.x, moon.y - p.y) < r * 1.2f) {
-                    // чаще трёх вспышек в секунду нельзя: вредно для глаз
-                    if (bolt.let { it == null || t - it.start > 0.4f }) {
+                } else {
+                    fun strike() {
+                        // чаще трёх вспышек в секунду нельзя: вредно для глаз
+                        if (bolt.let { it != null && t - it.start in 0f..0.4f }) return
                         val b = Bolt(t); bolt = b
                         scope.launch { delay(b.thunderAfterMs); app.sfx.thunder(b.power) }
                     }
-                    // пасхалка: три быстрых нажатия на луну
-                    moonTaps = moonTaps.filter { t - it < 1.6f } + t
-                    if (moonTaps.size >= 3) { moonTaps = emptyList(); ghost = true; app.game.achieve("ghost") }
-                } else onTap()
+                    if (own == null && r > 0f && hypot(moon.x - p.x, moon.y - p.y) < maxOf(r * 1.2f, 30.dp2px(density))) {
+                        strike()
+                        // пасхалка: три быстрых нажатия на луну
+                        if (moonTaps.hit(t)) { ghost = true; app.game.achieve("ghost") }
+                    } else {
+                        val f = living?.fit(screen)
+                        when (if (f == null) Hit.NONE else living.tap(f.toImage(p), 26.dp2px(density) / f.k, t, stage)) {
+                            Hit.NONE -> onTap()
+                            Hit.STORM -> strike()
+                            Hit.DONE -> {}
+                        }
+                    }
+                }
             }
         }
     ) {
-        Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (living == null) Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Canvas(Modifier.fillMaxSize()) {
             val t = clock()
-            if (own == null) { moonGlow(t); mist(t) }
-            bolt?.run { drawBolt(t) }
+            living?.run { draw(fit(size), t, (t - livingLast).coerceIn(0f, 0.1f)) }
+            livingLast = t
+            if (own == null) { moonGlow(t, living); mist(t) }
+            bolt?.run { drawBolt(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) }
             snow.forEach { if (!it.near || !front) flake(it, t) }
             leaves.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, LEAF_COLORS) }
             petals.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, PETAL_COLORS) }
@@ -207,6 +234,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 petals.forEachIndexed { i, l -> if (i % 2 == 0) leaf(l, t, PETAL_COLORS) }
                 snow.forEach { if (it.near) flake(it, t) }
             }
+            if (front) living?.run { front(fit(size), t, stage) }
             flies.forEach { fly(it, t, dt) }
             if (raining && front) { rain.step(minOf(dt, 0.05f), size.width / density, size.height / density, prefs.rain); rain.run { draw(t, drops) } }
         }
@@ -217,11 +245,13 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
 
 private fun Int.dp2px(density: Float) = this * density
 
-private fun DrawScope.moonGlow(t: Float) {
-    val (c, r) = moonAt(size)
+private fun DrawScope.moonGlow(t: Float, living: Living?) {
+    val (c, r) = moonAt(size, living)
+    if (r <= 0f) return
+    val (near, far) = living?.moonLight ?: (Color(0xFFFFF6CC) to Color(0xFFF8D47A))
     val b = 0.5f - 0.5f * cos(t * 2 * PI.toFloat() / 7f)
     val rad = r * (1.55f + 0.5f * b)
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF6CC).copy(alpha = 0.12f + 0.2f * b), Color(0xFFF8D47A).copy(alpha = 0.06f + 0.08f * b), Color.Transparent), c, rad), rad, c)
+    drawCircle(Brush.radialGradient(listOf(near.copy(alpha = 0.12f + 0.2f * b), far.copy(alpha = 0.06f + 0.08f * b), Color.Transparent), c, rad), rad, c)
 }
 
 private fun DrawScope.mist(t: Float) {
