@@ -203,7 +203,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
     ForestScene(dim = if (zen) 0f else 0.18f) {
         AnimatedVisibility(!zen, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                GladeTabs { gladesOpen = true }
+                Snug { GladeTabs { gladesOpen = true } }
                 Snug { TopBar(onGlades = { gladesOpen = true }, onGoal = { goalOpen = true }, onZen = { zen = true; toast = tr("Просто лес. Вернуть карточки можно кнопкой в углу", "Just the forest. Bring the cards back with the corner button") }) }
                 BreakBar()
                 Grid(
@@ -357,13 +357,14 @@ private fun TrashCorner(s: TrashState, modifier: Modifier) {
 
 private val Bar = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xB3111727)).border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(16.dp))
 
-/** Поляны в ряд: одно нажатие, и ты на другой. Когда поляна одна, полоски нет. */
+/** Поляны в ряд: одно нажатие, и ты на другой. Видна всегда, чтобы сразу было понятно, что полян может быть несколько. */
 @Composable
 fun GladeTabs(onMore: () -> Unit) {
     val app = PumpkyApp.instance
     val game = app.game
     val w = game.world
-    if (w.glades.size < 2) return
+    var adding by remember { mutableStateOf(false) }
+    if (adding) AddGladeDialog({ adding = false })
     val scroll = rememberScrollState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val spots = remember { HashMap<Int, Pair<Int, Int>>() }
@@ -391,6 +392,10 @@ fun GladeTabs(onMore: () -> Unit) {
                         Text(game.gladeName(g), Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.labelMedium, color = if (on) Pal.Gold else Pal.Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (w.glades.size < com.vladislavvest.pumpky.data.World.MAX) Box(
+                    Modifier.clip(shape).background(Color(0x66111727)).border(1.dp, Color(0x66FFB142), shape).clickable { app.sfx.click(); adding = true }.semantics { contentDescription = tr("Новая поляна", "New garden") }.heightIn(min = 38.dp).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (w.glades.size == 1) tr("＋ Поляна", "＋ Garden") else "＋", style = MaterialTheme.typography.labelMedium, color = Pal.Amber, maxLines = 1) }
             }
             // стрелка появляется, когда с этой стороны есть ещё поляны
             if (scroll.canScrollBackward) MoreTabs("‹", tr("Поляны левее", "Gardens to the left"), Modifier.align(Alignment.CenterStart)) { move(-1) }

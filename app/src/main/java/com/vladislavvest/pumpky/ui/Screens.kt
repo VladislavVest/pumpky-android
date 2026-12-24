@@ -110,8 +110,8 @@ fun StartScreen(openMenu: () -> Unit, openStats: () -> Unit) {
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            GladeTabs { gladesOpen = true }
-            Spacer(Modifier.height(if (several) 186.dp else 230.dp))
+            Snug { GladeTabs { gladesOpen = true } }
+            Spacer(Modifier.height(186.dp))
             PumpkinPicture(remember { Pumpkin(1) }, SKINS.skin(app.prefs.skin), 0f, false, Modifier.size(104.dp))
             Text(if (several) app.game.gladeName(app.game.state) else "Pumpky", style = MaterialTheme.typography.displaySmall.copy(fontSize = if (several) 26.sp else 32.sp), textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Spacer(Modifier.height(16.dp))

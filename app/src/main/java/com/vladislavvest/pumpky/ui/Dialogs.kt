@@ -168,12 +168,19 @@ fun GladesDialog(onClose: () -> Unit) {
         if (w.glades.size < World.MAX) PrimaryButton(tr("＋ Новая поляна", "＋ New garden"), Modifier.fillMaxWidth()) { adding = true }
         GhostButton(tr("Закрыть", "Close"), Modifier.fillMaxWidth(), onClick = onClose)
     }
-    if (adding) NameDialog(tr("Новая поляна", "New garden"), "", tr("Создать", "Create"), { adding = false }) { game.addGlade(it); app.sfx.open(); onClose() }
+    if (adding) AddGladeDialog({ adding = false }, onClose)
     editing?.let { id ->
         w.glades.firstOrNull { it.id == id }?.let { g ->
             NameDialog(tr("Поляна", "Garden"), g.name, tr("Готово", "Done"), { editing = null }, onDelete = if (w.glades.size > 1) ({ editing = null; game.removeGlade(id) }) else null) { game.renameGlade(id, it); editing = null }
         }
     }
+}
+
+/** Название новой поляны. После создания сразу открываем её. */
+@Composable
+fun AddGladeDialog(onClose: () -> Unit, onAdded: () -> Unit = onClose) {
+    val app = PumpkyApp.instance
+    NameDialog(tr("Новая поляна", "New garden"), "", tr("Создать", "Create"), onClose) { onAdded(); app.game.addGlade(it); app.sfx.open() }
 }
 
 @Composable
