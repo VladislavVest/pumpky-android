@@ -21,7 +21,7 @@ object Hints {
         Hint("feather", listOf(RAVENS_SCENE)), Hint("scarecrow", listOf(RAVENS_SCENE)), Hint("king", listOf(RAVENS_SCENE)), Hint("flies10", emptyList()), Hint("pet", emptyList()),
         Hint("ghost", MOON, true), Hint("cat_ghost", MOON, true), Hint("hut_eyes", listOf(HUT_SCENE), true), Hint("hut_dance", listOf(HUT_SCENE), true),
         Hint("joke667", listOf(HUT_SCENE), true), Hint("stairs_guest", listOf(STAIRS_SCENE), true), Hint("ravens_fly", listOf(RAVENS_SCENE), true), Hint("ravens_gaze", listOf(RAVENS_SCENE), true),
-        Hint("mill_shadow", listOf(MILL_SCENE), true), Hint("mill_steps", listOf(MILL_SCENE), true), Hint("idle", emptyList(), true), Hint("undo10", emptyList(), true),
+        Hint("mill_shadow", listOf(MILL_SCENE), true), Hint("mill_steps", listOf(MILL_SCENE), true), Hint("tree_eye", listOf(STAIRS_SCENE), true), Hint("star", emptyList(), true), Hint("mouse", emptyList(), true), Hint("idle", emptyList(), true), Hint("undo10", emptyList(), true),
         Hint("oops", emptyList(), true), Hint("owl3", emptyList(), true), Hint("black_cat", emptyList(), true), Hint("full_moon", emptyList(), true),
     )
 

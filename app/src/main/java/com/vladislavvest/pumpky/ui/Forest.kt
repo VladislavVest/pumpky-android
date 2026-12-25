@@ -310,7 +310,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                     } else {
                         val f = living?.fit(screen)
                         when (if (f == null) Hit.NONE else living.tap(f.toImage(p), 26.dp2px(density) / f.k, t, stage)) {
-                            Hit.NONE -> if (front && party && p.y < screen.height * 0.4f) salute.at(p.x / screen.width, p.y / screen.height, t, stage) else onTap()
+                            Hit.NONE -> if (front && party && p.y < screen.height * 0.4f) { salute.at(p.x / screen.width, p.y / screen.height, t, stage); if (NewYear.party()) stage.bump("rocket") } else onTap()
                             Hit.STORM -> strike()
                             Hit.DONE -> {}
                         }
@@ -347,7 +347,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
         if (living == null) Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Canvas(Modifier.fillMaxSize()) {
             val t = clock()
-            living?.run { val f = fit(size); val dt = (t - livingLast).coerceIn(0f, 0.1f); draw(f, t, dt); if (app.game.state.fog) fog.tick(t, dt); fog.run { draw(f, t) }; if (front) owl(f, t, dt, stage) }
+            living?.run { val f = fit(size); val dt = (t - livingLast).coerceIn(0f, 0.1f); draw(f, t, dt); if (app.game.state.fog) fog.tick(t, dt); fog.met(t, stage); fog.run { draw(f, t) }; if (front) owl(f, t, dt, stage) }
             if (own == null) { moonGlow(t, living, if (Pranks.moonHint) 0.5f + 0.5f * sin(t * 4f) else toll(t - tollAt)); mist(t) }
             if (front) { if (party && !prefs.focus) salute.tick(t, (t - livingLast).coerceIn(0f, 0.1f), stage); salute.run { draw(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) } }
             bolt?.run { drawBolt(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) }
@@ -394,7 +394,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
             val half = with(LocalDensity.current) { STAR_BOX.toPx() / 2 }
             val area = androidx.compose.ui.platform.LocalView.current.let { Size(it.width.toFloat(), it.height.toFloat()) }
             Box(Modifier.offset { star.place(clock(), area)?.let { IntOffset((it.x - half).toInt(), (it.y - half).toInt()) } ?: IntOffset(-9999, -9999) }.size(STAR_BOX).pointerInput(star) {
-                awaitEachGesture { val d = awaitFirstDown(); if (star.catch(clock(), area)) { d.consume(); app.sfx.firefly(); app.game.bump("star"); scope.launch { delay(900); Pranks.wish = true } } }
+                awaitEachGesture { val d = awaitFirstDown(); if (star.catch(clock(), area)) { d.consume(); app.sfx.firefly(); app.game.bump("star"); app.game.achieve("star"); scope.launch { delay(900); Pranks.wish = true } } }
             })
         }
         // кого-то можно поймать прямо поверх карточек

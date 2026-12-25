@@ -35,6 +35,9 @@ data class Pumpkin(
     val rang: Boolean = false,
     /** Когда за дело брались в последний раз (обычное время). */
     val careAt: Long = 0,
+    /** Повторяющееся дело: сколько раз подряд сделано без пропусков и в какой день в последний раз. */
+    val row: Int = 0,
+    val rowDay: Long = 0,
 ) {
     val running: Boolean get() = runSince != null
     fun ms(now: Long): Long = baseMs + (runSince?.let { (now - it).coerceAtLeast(0) } ?: 0)

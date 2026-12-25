@@ -18,13 +18,14 @@ object Feats {
     /** Дела. */
     val WORK = listOf(
         "first_pop", "ten_today", "pops100", "pops1000", "combo", "golden", "marathon", "hour_nonstop", "hours100",
-        "streak7", "streak30", "early_bird", "night_shift", "all_glades", "long_goal",
+        "streak7", "streak30", "early_bird", "night_shift", "all_glades", "long_goal", "repeat7", "reminded", "cobweb",
     )
-    val FOREST = listOf("bolts50", "flies10", "pets100", "elements", "ghosts6", "all_secrets")
-    val HOLIDAYS = listOf("halloween", "new_year", "birthday")
+    val FOREST = listOf("bolts50", "flies10", "pets100", "elements", "ghosts6", "fogs5", "all_secrets")
+    val HOLIDAYS = listOf("halloween", "new_year", "salute", "birthday")
     /** Пасхалки, которые можно найти в лесу в любой день. */
     val EGGS = listOf(
         "ghost", "cat_ghost", "hut_eyes", "hut_dance", "stairs_guest", "ravens_fly", "ravens_gaze", "raven_king", "crowbox_hello", "mill_shadow", "mill_steps",
+        "mouse", "tree_eye", "star",
     )
     /** Пока не открыты, видны только как «???». */
     val SECRET = EGGS + listOf("idle", "undo10", "oops", "owl3", "black_cat", "full_moon", "joke667")
@@ -40,6 +41,11 @@ object Feats {
     const val LONG_GOAL_MIN = 20 * 60
     const val IDLE_MS = 10 * 60_000L
 
+    /** На скольких видах полян видели туман. */
+    private fun fogs(s: Stats) = SCENES.count { s.count("fog_$it") > 0 }
+    const val ROCKETS = 10
+    const val ROW = 7
+
     /** Сколько ещё до золотого кота. */
     fun left(s: Stats): Int = (ALL - RARE.toSet()).count { it !in s.achieved }
 
@@ -54,6 +60,9 @@ object Feats {
         "pets100" -> w.stats.count("pet") to 100
         "ghosts6" -> w.stats.ghosts.count { it in GHOSTS } to GHOSTS.size
         "all_secrets" -> EGGS.count { it in w.stats.achieved } to EGGS.size
+        "fogs5" -> fogs(w.stats) to SCENES.size
+        "salute" -> w.stats.count("rocket") to ROCKETS
+        "repeat7" -> (w.glades.flatMap { it.pumpkins + it.kept }.maxOfOrNull { it.row } ?: 0) to ROW
         "undo10" -> w.stats.count("undo") to 10
         else -> null
     }

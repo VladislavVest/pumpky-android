@@ -82,4 +82,20 @@ class ChoresTest {
         assertEquals(0f, Chores.dust(p.copy(careAt = week + 60_000), now)); assertEquals(0f, Chores.dust(p.copy(title = ""), now)); assertEquals(0f, Chores.dust(p.copy(popped = true), now))
         assertEquals(0f, Chores.dust(p.copy(runSince = 5), now)); assertEquals(0f, Chores.dust(p.copy(careAt = 0), now)); assertEquals(1f, Chores.dust(p.copy(careAt = now - 60 * 86_400_000L), now))
     }
+
+    private fun row(mask: Int, vararg days: String): Int {
+        var p = Pumpkin(1, "Зарядка", repeat = mask)
+        for (d in days) p = Chores.popped(p, at("${d}T12:00"), zone).copy(popped = true, doneAt = at("${d}T12:00")).let { grow(world(it), "2027-03-01T12:00").first.glades[0].pumpkins[0] }
+        return p.row
+    }
+
+    @Test fun rowCountsOnlyWithoutMisses() {
+        assertEquals(7, row(Chores.DAILY, *(20..26).map { "2026-12-$it" }.toTypedArray()))
+        // пропустил среду
+        assertEquals(1, row(Chores.DAILY, "2026-12-21", "2026-12-22", "2026-12-24"))
+        // выходные не в счёт, а пятничное дело в субботу ещё засчитывается
+        assertEquals(3, row(Chores.WORKDAYS, "2026-12-24", "2026-12-26", "2026-12-28"))
+        assertEquals(1, row(Chores.WORKDAYS, "2026-12-24", "2026-12-28"))
+        assertEquals(0, row(0, "2026-12-24", "2026-12-25"))
+    }
 }

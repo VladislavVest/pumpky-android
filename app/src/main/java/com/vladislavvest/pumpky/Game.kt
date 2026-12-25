@@ -300,6 +300,7 @@ class Game(private val app: PumpkyApp) {
         combo = if (prefs.combo && now - lastPopAt <= 10_000) combo + 1 else 1
         lastPopAt = now
         val palette = if (p.golden) GOLDEN_SPLAT.colors else SKINS.skin(prefs.skin).splat.colors
+        val forgotten = Chores.dust(p, wall) > 0f
         val done = GameLogic.pause(Chores.popped(p, wall, ZoneId.systemDefault()), now).copy(
             popped = true, doneAt = wall, stainColor = palette.random(),
             stainRot = Random.nextInt(-25, 26).toFloat(), stainScale = 0.85f + Random.nextFloat() * 0.35f,
@@ -313,7 +314,7 @@ class Game(private val app: PumpkyApp) {
                 },
             )
         }
-        award(GameLogic.achievementsAfterPop(state, p.golden, combo, LocalDateTime.now().hour, today()) + Feats.onPop(LocalDateTime.now()))
+        award(GameLogic.achievementsAfterPop(state, p.golden, combo, LocalDateTime.now().hour, today()) + Feats.onPop(LocalDateTime.now()) + if (forgotten) setOf("cobweb") else emptySet())
         if ((state.stats.days[today()]?.popped ?: 0) >= CatGift.POPS && prefs.giftDay != today() && prefs.cat) { prefs.giftDay = today(); CatGift.due = true }
         removed = null; undo = GameLogic.pause(p, now); undoAt = now
         app.sfx.pop(p.golden)
@@ -420,6 +421,7 @@ class Game(private val app: PumpkyApp) {
     fun answerDone(glade: Int, id: Int) {
         answer(glade, id)
         open(glade); pop(id)
+        achieve("reminded")
     }
 
     /** Некоторые названия лес понимает по-своему. */
@@ -595,6 +597,14 @@ fun achievementText(key: String): Pair<String, String> = when (key) {
     "halloween" -> tr("Хеллоуин", "Halloween") to tr("Лопни тыкву 31 октября", "Pop a pumpkin on October 31")
     "new_year" -> tr("Под бой курантов", "At the stroke of midnight") to tr("Лопни тыкву в новогоднюю ночь", "Pop a pumpkin on New Year's night")
     "birthday" -> tr("С днём рождения, Pumpky", "Happy birthday, Pumpky") to tr("Загляни в лес 24 декабря", "Visit the forest on December 24")
+    "repeat7" -> tr("Ни дня пропуска", "Never missed") to tr("Сделай повторяющееся дело 7 раз подряд без пропусков", "Do a repeating task 7 times in a row without a miss")
+    "reminded" -> tr("Сова довольна", "The owl approves") to tr("Ответь «Сделано» на напоминание", "Answer Done to a reminder")
+    "cobweb" -> tr("Лучше поздно", "Better late") to tr("Лопни тыкву, которая успела зарасти паутиной", "Pop a pumpkin that got covered in cobwebs")
+    "fogs5" -> tr("Ёжик в тумане", "Lost in the fog") to tr("Застань туман на всех пяти видах полян", "See the fog in all five kinds of gardens")
+    "salute" -> tr("Главный по салюту", "Fireworks master") to tr("Запусти 10 ракет в новогодние дни: нажимай на небо", "Launch 10 rockets around New Year: tap the sky")
+    "mouse" -> tr("Оскар мышке", "An Oscar for the mouse") to tr("Разбуди мышку, которую принесла кошка", "Wake up the mouse the cat brought")
+    "tree_eye" -> tr("Не тычь в меня", "Stop poking me") to tr("Ткни глаз на дереве у лестницы три раза", "Poke the eye on the tree by the stairs three times")
+    "star" -> tr("Загадай желание", "Make a wish") to tr("Поймай падающую звезду", "Catch a shooting star")
     "cat_ghost" -> tr("Не на ту напал", "Wrong cat") to tr("Кошка прогнала призрака", "The cat chased a ghost away")
     "joke667" -> tr("667-я", "Number 667") to tr("Услышь самую редкую шутку избушки", "Hear the hut's rarest joke")
     "idle" -> tr("Бездельник", "Idler") to tr("10 минут смотреть на лес без дел", "Watch the forest for 10 minutes doing nothing")
@@ -619,6 +629,9 @@ fun owlHint(key: String): String = when (key) {
     "crowbox_hello" -> tr("ворон таскает чужие скриншоты. Поймай его", "a raven steals screenshots. Catch it")
     "mill_shadow" -> tr("мельница пустая, а окно горит. Загляни", "the mill is empty, yet its window glows. Take a peek")
     "mill_steps" -> tr("на снегу у мельницы чьи-то следы. Потопчись рядом", "there are footprints in the snow by the mill. Stomp around")
+    "mouse" -> tr("за пять дел в день кошка приносит подарок. Он не совсем настоящий", "the cat brings a gift for five tasks a day. It's not quite what it seems")
+    "tree_eye" -> tr("дерево у лестницы иногда подглядывает. Ткни его в глаз, оно не обидится. Почти", "the tree by the stairs sometimes peeks at you. Poke its eye, it won't mind. Much")
+    "star" -> tr("иногда с неба что-то падает. Успей дотронуться", "sometimes something falls from the sky. Be quick to touch it")
     "joke667" -> tr("избушка знает одну золотую шутку. Почти никто её не слышал", "the hut knows one golden joke. Hardly anyone has heard it")
     "idle" -> tr("лес любит, когда на него просто смотрят. Долго", "the forest likes just being watched. For a long time")
     "undo10" -> tr("передумать можно. Даже десять раз", "you may change your mind. Even ten times")

@@ -44,9 +44,16 @@ object Chores {
     /** Лопнутое повторяющееся дело: в какой день оно вырастет снова. */
     fun back(p: Pumpkin, zone: ZoneId): Long? = p.doneAt?.takeIf { p.popped && p.repeat != 0 }?.let { nextDay(p.repeat, day(it, zone) + 1) }
 
+    /** С прошлого раза не пропустили ни одного дня повтора. Опоздать на день, когда дела не было, можно. */
+    private fun kept(p: Pumpkin, today: Long): Boolean {
+        if (p.row == 0) return false
+        val due = nextDay(p.repeat, p.rowDay + 1) ?: return false
+        return due >= today || nextDay(p.repeat, due + 1)!! > today
+    }
+
     /** Тыкву лопнули: одно напоминание больше не нужно, повторяющееся ждёт следующего дня. */
     fun popped(p: Pumpkin, wall: Long, zone: ZoneId): Pumpkin =
-        p.copy(rang = false, remindMin = if (p.repeat != 0) p.remindMin else -1,
+        p.copy(rang = false, row = if (p.repeat == 0) 0 else if (kept(p, day(wall, zone))) p.row + 1 else 1, rowDay = day(wall, zone), remindMin = if (p.repeat != 0) p.remindMin else -1,
             remindAt = if (p.repeat != 0 && p.remindMin >= 0) nextRemind(p.repeat, p.remindMin, wall, zone, day(wall, zone) + 1) else null)
 
     /** Настало утро: повторяющиеся дела вырастают заново. [fresh] сажает новую тыкву на место старой. Второе — что выросло на открытой поляне. */
@@ -54,7 +61,7 @@ object Chores {
         val today = day(wall, zone)
         fun due(p: Pumpkin) = back(p, zone)?.let { it <= today } == true
         if (w.glades.none { g -> g.pumpkins.any(::due) || g.kept.any(::due) }) return w to emptyList()
-        fun grow(p: Pumpkin) = if (due(p)) fresh(p).copy(title = p.title, repeat = p.repeat, remindAt = p.remindAt, remindMin = p.remindMin, careAt = wall) else p
+        fun grow(p: Pumpkin) = if (due(p)) fresh(p).copy(title = p.title, repeat = p.repeat, remindAt = p.remindAt, remindMin = p.remindMin, careAt = wall, row = p.row, rowDay = p.rowDay) else p
         val out = w.glades.firstOrNull { it.id == w.current }?.pumpkins.orEmpty().filter(::due)
         return w.copy(glades = w.glades.map { g -> g.copy(pumpkins = g.pumpkins.map(::grow), kept = g.kept.map(::grow), summaryShown = g.summaryShown && g.pumpkins.none(::due)) }) to out
     }

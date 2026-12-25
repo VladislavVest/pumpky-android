@@ -109,7 +109,7 @@ fun GiftMouse(m: CatGift.Mouse, alone: Boolean, modifier: Modifier) {
     fun wake(tapped: Boolean) {
         if (wokeAt >= 0f) return
         wokeAt = time
-        if (tapped) { app.sfx.squeak(); bye = CatGift.BYE.random().let { tr(it.first, it.second) } }
+        if (tapped) { app.sfx.squeak(); app.game.achieve("mouse"); bye = CatGift.BYE.random().let { tr(it.first, it.second) } }
     }
     LaunchedEffect(alone) { if (alone) { kotlinx.coroutines.delay(5_000); wake(false) } }
     LaunchedEffect(Unit) { var from = 0L; while (true) withFrameNanos { n -> if (from == 0L) from = n; time = (n - from) / 1e9f } }

@@ -256,7 +256,7 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         val third = pokes % 3 == 0
         val secs = speak(if (third) tr("Ну всё. Ребята, смотрите, кто тут тычет!", "That's it. Everyone, look who's here!") else Jokes.next(Jokes.Kind.EYE), t + 0.45f) { it.toScreen(EYE.x + 40f, EYE.y - 80f) }
         eyeTill = max(eyeTill, t + secs + 1.4f)
-        if (third) { crowdAt = t + 1.3f; eyeTill = crowdAt + CROWD; stage.after(1_300) { stage.sfx.whisper() } }
+        if (third) { crowdAt = t + 1.3f; eyeTill = crowdAt + CROWD; stage.after(1_300) { stage.sfx.whisper(); stage.achieve("tree_eye") } }
     }
 
     /** Из темноты разом смотрят десятки глаз, моргают и гаснут. */

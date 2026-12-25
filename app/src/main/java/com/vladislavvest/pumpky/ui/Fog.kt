@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.vladislavvest.pumpky.PumpkyApp
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.HUT_SCENE
 import com.vladislavvest.pumpky.data.MILL_SCENE
@@ -26,7 +27,7 @@ import kotlin.random.Random
 class FogLook(@param:DrawableRes val picture: Int, val tint: Color, val floor: List<Float>, val tall: List<Float>, val speed: Float, val alpha: Float)
 
 /** Туман временами наплывает сбоку и снизу, держится и тает. */
-class Fog(private val res: Resources, private val look: FogLook) {
+class Fog(private val res: Resources, private val scene: String, private val look: FogLook) {
     private val image by lazy { BitmapFactory.decodeResource(res, look.picture).asImageBitmap() }
     private val tint = ColorFilter.tint(look.tint)
     private val soon = Chance(100f, 240f)
@@ -39,6 +40,14 @@ class Fog(private val res: Resources, private val look: FogLook) {
     }
 
     fun tick(t: Float, dt: Float) { if (soon.due(dt)) roll(t) }
+
+    private var counted = false
+    /** Туман сгустился при человеке: считаем для достижения, одного раза на вид поляны хватит. */
+    fun met(t: Float, stage: Stage) {
+        if (counted || t - at !in 9f..LAST - 14f) return
+        counted = true
+        stage.after(0) { if (PumpkyApp.instance.game.world.stats.count("fog_$scene") == 0) stage.bump("fog_$scene") }
+    }
 
     /** Каждая полоса — одна растянутая картинка, поэтому телефону легко. */
     fun DrawScope.draw(f: Fit, t: Float) {
@@ -62,7 +71,7 @@ class Fog(private val res: Resources, private val look: FogLook) {
     companion object {
         private const val LAST = 52f
 
-        fun of(res: Resources, scene: String) = Fog(res, when (scene) {
+        fun of(res: Resources, scene: String) = Fog(res, scene, when (scene) {
             // дымка с завитками стоит низко и почти не движется
             HUT_SCENE -> FogLook(R.drawable.fog_hut, Color(0xFFC3B2EE), listOf(0.76f, 0.90f, 1.02f), listOf(0.19f, 0.25f, 0.30f), 6f, 0.75f)
             // густые клубы ползут по ступеням
