@@ -55,6 +55,9 @@ object Pranks {
     var ghost by mutableIntStateOf(0)
     /** Тыква, оставшаяся без шапки. */
     var hatless by mutableStateOf<Int?>(null)
+    /** Проверяем паутину: эта тыква будто забыта. */
+    var dusty by mutableStateOf<Int?>(null)
+    var grumble by mutableIntStateOf(0)
     /** Проверяем шапку: показать тыквы новогодними, что бы ни было выбрано. */
     var santa by mutableStateOf(false)
 
@@ -92,6 +95,11 @@ object Pranks {
             Test(null, tr("Светлячки пишут «привет»", "Fireflies spell «hi»"), true) { _, _, _ -> hello++ },
             Test(null, tr("Кошка показывает на луну", "The cat points at the moon"), true) { _, _, _ -> CatHint.asked = true; CatWish.now = true },
             Test(null, tr("Кошка даёт подсказку", "The cat gives a hint"), true) { _, _, _ -> CatHint.tell = true; CatWish.now = true },
+            Test(null, tr("Кошка говорит про луну", "The cat talks about the moon"), true) { _, _, _ -> CatHint.moon = true; CatWish.now = true },
+            Test(null, tr("Кошка несёт подарок (ткни в мышку)", "The cat brings a gift (tap the mouse)"), true) { _, _, _ -> CatGift.due = true },
+            Test(null, tr("Падающая звезда (успей нажать)", "Shooting star (tap it in time)"), true) { _, _, _ -> star++ },
+            Test(null, tr("Новогодний салют и колпак", "New Year fireworks and the hat"), true) { _, _, _ -> CatHat.forced = true; CatWish.now = true; salute++ },
+            Test(null, tr("Забытая тыква ворчит", "A forgotten pumpkin grumbles"), false) { _, _, s -> game.state.pumpkins.firstOrNull { !it.popped }?.let { dusty = null; dusty = it.id; grumble++ } ?: s.say(needPumpkin()) },
             Test(null, tr("Призрак", "A ghost"), true) { _, _, _ -> ghost++ },
             Test(null, tr("Ворон крадёт шапку у тыквы", "The raven steals a pumpkin's hat"), false) { _, _, s -> if (game.state.pumpkins.any { !it.popped }) { santa = true; steal++ } else s.say(needPumpkin()) },
             Test(null, tr("Карточка «Нравится Pumpky?»", "The «Enjoying Pumpky?» card"), false) { _, _, _ -> card = Card.SUPPORT },
@@ -107,6 +115,10 @@ object Pranks {
     /** Предсказание из-под двери и газета, раскрытые на весь экран. */
     var note by mutableStateOf<String?>(null)
     var paper by mutableStateOf<Paper?>(null)
+    /** Летит звезда; салют; поймали звезду и загадывают. */
+    var star by mutableIntStateOf(0)
+    var salute by mutableIntStateOf(0)
+    var wish by mutableStateOf(false)
     /** Светлячки здороваются; кошка показывает на луну: луна в это время мигает. */
     var hello by mutableIntStateOf(0)
     var moonHint by mutableStateOf(false)

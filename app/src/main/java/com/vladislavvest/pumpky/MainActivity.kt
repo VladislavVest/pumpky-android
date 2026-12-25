@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) app.updater.check(silent = true)
         // сработал сигнал: сразу показываем поляну, без заставки
         val w = app.game.world
-        val skipSplash = savedInstanceState != null || w.alarmRang || w.glades.any { it.goalReached > 0 || it.breakOver }
+        val skipSplash = savedInstanceState != null || w.alarmRang || w.glades.any { it.goalReached > 0 || it.breakOver || (it.pumpkins + it.kept).any { p -> p.rang } }
         setContent {
             PumpkyTheme {
                 var splashDone by rememberSaveable { mutableStateOf(skipSplash) }
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     private fun AskNotifications() {
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { app.game.changed() }
         val w = app.game.world
-        val need = w.alarmAt != null || w.glades.any { it.anyRunning || it.goalSince != null }
+        val need = w.alarmAt != null || w.glades.any { it.anyRunning || it.goalSince != null || (it.pumpkins + it.kept).any { p -> p.remindAt != null } }
         LaunchedEffect(need) {
             if (need && Build.VERSION.SDK_INT >= 33 && !app.prefs.askedNotify && !Notifier.allowed(this@MainActivity)) {
                 app.prefs.askedNotify = true

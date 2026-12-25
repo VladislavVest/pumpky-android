@@ -82,6 +82,13 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, color: Color = Pal.
     ) { Snug { Text(text, style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center) } }
 }
 
+/** Чья-то реплика. */
+@Composable
+fun Cloud(text: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Text(text, modifier.clip(shape).background(Color(0xF00A0E18)).border(1.dp, Color(0x8CFFB142), shape).padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Pal.Gold, textAlign = TextAlign.Center)
+}
+
 /** Маленькая плашка-выбор. */
 @Composable
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {

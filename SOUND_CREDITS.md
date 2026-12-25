@@ -8,9 +8,11 @@
 - `croak1.ogg`…`croak5.ogg`: квакши Йеллоустона. National Park Service, https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm , общественное достояние. Нарезаны по одному кваку.
 - `laugh1.ogg`…`laugh4.ogg`: «Evil Cackle Laugh», «Ghostly Cackle Laugh» by AuraVoice, https://opengameart.org/content/evil-cackle-laugh-1 и другие записи автора, CC0 1.0.
 - `snort.ogg`: из «80 CC0 creature SFX» by rubberduck, https://opengameart.org/content/80-cc0-creature-sfx , CC0 1.0. Ускорен.
+- `water1.wav`, `water2.wav`: из «40 CC0 water / splash / slime SFX» by rubberduck, https://opengameart.org/content/40-cc0-water-splash-slime-sfx , CC0 1.0. Обрезаны, смягчены и сделаны тише.
+- `creak.wav`: из «100 CC0 SFX #2» by rubberduck, https://opengameart.org/content/100-cc0-sfx-2 , CC0 1.0. Обрезан, смягчён и сделан гораздо тише.
 - `caw.wav`: «Crow Caw» by Jofae, https://freesound.org/people/Jofae/sounds/361470/ , CC0 1.0. Обрезан, смягчён и сделан тише.
 - `alarm`, `pop1`…`pop7`, `grow`, `wind1`, `wind2`, `thunder4`…`thunder6`: звуки Vestimo Studio из Pumpky для компьютера.
-- `click`, `creak`, `stomp`, `fire`, `snow`, `paws`, `wings`, `owl`, `purr`, `hiss`, `bones`, `squeak`, `note`, `bell`, `splash`, `golden`, `chime`: созданы для Pumpky.
+- `click`, `stomp`, `fire`, `snow`, `paws`, `wings`, `owl`, `purr`, `hiss`, `bones`, `squeak`, `note`, `bell`, `golden`, `chime`: созданы для Pumpky.
 - `intro.ogg` (заставка): фрагмент «Autumn, fall background», Pixabay, [Pixabay Content License](https://pixabay.com/service/license-summary/). Обрезан, сделан громче.
 
 ## Музыка

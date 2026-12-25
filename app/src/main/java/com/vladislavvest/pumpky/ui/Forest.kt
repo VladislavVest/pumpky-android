@@ -43,6 +43,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.vladislavvest.pumpky.PumpkyApp
+import com.vladislavvest.pumpky.tr
 import com.vladislavvest.pumpky.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -210,6 +211,10 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     val rain = Rain.shared
     val drops = remember(raining, scene) { if (raining) Rain.looks(scene) else emptyList() }
     val moonTaps = remember { Taps(3) }
+    val star = remember { Star() }
+    val salute = remember { Salute() }
+    // дату сверяем раз в минуту
+    var party by remember { mutableStateOf(NewYear.party()) }
     // светлячки выключены, а кошка всё равно хочет поохотиться
     val lure = remember { Firefly(1) }
     val caught = remember { ArrayDeque<Float>() }
@@ -227,12 +232,25 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
     fun callGhost() { if (ghost == null) ghost = Ghost.next(app.resources, app.game.world.stats.ghosts).also { g -> app.game.metGhost(g.met.map { it.name }) } }
 
     if (front) {
+        fun celebrate() { salute.show(clock(), stage); app.sfx.caw(0.6f); app.game.say(tr("С Новым ${NewYear.year()} годом! Карр!", "Happy ${NewYear.year()}! Caw!")) }
         val calls = remember { Triple(Pranks.courier, Pranks.shaken, Pranks.midnight) }
         LaunchedEffect(Pranks.courier) { if (Pranks.courier != calls.first) courier.call() }
-        LaunchedEffect(Pranks.shaken) { if (Pranks.shaken != calls.second && clock() - whirlAt !in 0f..WHIRL) { whirlAt = clock(); app.sfx.gust(); delay(900); app.sfx.gust(); delay(3_200); app.sfx.rustle() } }
-        LaunchedEffect(Pranks.midnight) { if (Pranks.midnight != calls.third && clock() - tollAt !in 0f..BELLS * BELL_GAP) { tollAt = clock(); repeat(BELLS) { app.sfx.bell(); delay((BELL_GAP * 1000).toLong()) } } }
+        LaunchedEffect(Pranks.shaken) { if (Pranks.shaken != calls.second && clock() - whirlAt !in 0f..WHIRL) { whirlAt = clock(); app.sfx.gust(); delay(900); app.sfx.gust() } }
+        LaunchedEffect(Pranks.midnight) { if (Pranks.midnight != calls.third && clock() - tollAt !in 0f..BELLS * BELL_GAP) { tollAt = clock(); repeat(BELLS) { app.sfx.bell(); delay((BELL_GAP * 1000).toLong()) }; val d = java.time.LocalDate.now(); if (d.dayOfYear == 1) { prefs.metYear = d.year; celebrate() } } }
         val ghosts = remember { Pranks.ghost }
         LaunchedEffect(Pranks.ghost) { if (Pranks.ghost != ghosts) callGhost() }
+        val stars = remember { Pranks.star to Pranks.salute }
+        LaunchedEffect(Pranks.star) { if (Pranks.star != stars.first) star.fly(clock()) }
+        LaunchedEffect(Pranks.salute) { if (Pranks.salute != stars.second) celebrate() }
+        LaunchedEffect(Unit) {
+            while (true) {
+                party = NewYear.party()
+                // кто полночь проспал, тому салют покажут при первом заходе
+                val d = java.time.LocalDate.now()
+                if (party && d.monthValue == 1 && prefs.metYear != d.year && app.foreground && java.time.LocalTime.now().toSecondOfDay() > 60) { delay(4_000); prefs.metYear = d.year; celebrate() }
+                delay(30_000)
+            }
+        }
         val hellos = remember { Pranks.hello }
         LaunchedEffect(Pranks.hello) { if (Pranks.hello != hellos) greet() }
         androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { quiet[0] = clock(); onPauseOrDispose { } }
@@ -292,7 +310,7 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                     } else {
                         val f = living?.fit(screen)
                         when (if (f == null) Hit.NONE else living.tap(f.toImage(p), 26.dp2px(density) / f.k, t, stage)) {
-                            Hit.NONE -> onTap()
+                            Hit.NONE -> if (front && party && p.y < screen.height * 0.4f) salute.at(p.x / screen.width, p.y / screen.height, t, stage) else onTap()
                             Hit.STORM -> strike()
                             Hit.DONE -> {}
                         }
@@ -329,10 +347,11 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
         if (living == null) Image(scene, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Canvas(Modifier.fillMaxSize()) {
             val t = clock()
-            living?.run { val f = fit(size); val dt = (t - livingLast).coerceIn(0f, 0.1f); draw(f, t, dt); if (front) owl(f, t, dt, stage) }
-            livingLast = t
+            living?.run { val f = fit(size); val dt = (t - livingLast).coerceIn(0f, 0.1f); draw(f, t, dt); if (app.game.state.fog) fog.tick(t, dt); fog.run { draw(f, t) }; if (front) owl(f, t, dt, stage) }
             if (own == null) { moonGlow(t, living, if (Pranks.moonHint) 0.5f + 0.5f * sin(t * 4f) else toll(t - tollAt)); mist(t) }
+            if (front) { if (party && !prefs.focus) salute.tick(t, (t - livingLast).coerceIn(0f, 0.1f), stage); salute.run { draw(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) } }
             bolt?.run { drawBolt(t, if (own != null) null else living?.sky ?: app.own.forestSky, living?.fit(size) ?: Fit(size, IMG_W, IMG_H)) }
+            livingLast = t
             snow.forEach { if (!it.near || !front) flake(it, t) }
             leaves.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, LEAF_COLORS) }
             petals.forEachIndexed { i, l -> if (i % 2 == 1 || !front) leaf(l, t, PETAL_COLORS) }
@@ -357,6 +376,8 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
                 whirl(t - whirlAt)
                 living?.run { talk(fit(size), t) }
                 swarm?.run { draw(t) }
+                if (test == null && !prefs.focus) star.tick(t, dt)
+                star.run { draw(t) }
             }
             // добычу выбираем один раз за охоту: при выключенных светлячках список пуст, и её роль играет lure
             if (CatHunt.on && (if (flies.isEmpty()) !lure.prey else flies.none { it.prey })) {
@@ -368,6 +389,13 @@ fun ForestScene(dim: Float, modifier: Modifier = Modifier, front: Boolean = true
             flies.forEach { fly(it, t, dt) }
             if (flies.isEmpty() && (CatHunt.on || lure.prey || lure.away.getDistance() > 4f)) fly(lure, t, dt)
             if (raining && front) { rain.step(minOf(dt, 0.05f), size.width / density, size.height / density, prefs.rain); rain.run { draw(t, drops) } }
+        }
+        if (front) {
+            val half = with(LocalDensity.current) { STAR_BOX.toPx() / 2 }
+            val area = androidx.compose.ui.platform.LocalView.current.let { Size(it.width.toFloat(), it.height.toFloat()) }
+            Box(Modifier.offset { star.place(clock(), area)?.let { IntOffset((it.x - half).toInt(), (it.y - half).toInt()) } ?: IntOffset(-9999, -9999) }.size(STAR_BOX).pointerInput(star) {
+                awaitEachGesture { val d = awaitFirstDown(); if (star.catch(clock(), area)) { d.consume(); app.sfx.firefly(); app.game.bump("star"); scope.launch { delay(900); Pranks.wish = true } } }
+            })
         }
         // кого-то можно поймать прямо поверх карточек
         if (front) {
@@ -390,6 +418,7 @@ private const val QUIET = 600f
 
 /** Место для пальца вокруг летящего ворона. */
 private val FLYER = 200.dp
+private val STAR_BOX = 120.dp
 
 private fun Int.dp2px(density: Float) = this * density
 
@@ -399,8 +428,10 @@ private fun DrawScope.moonGlow(t: Float, living: Living?, flash: Float) {
     if (r <= 0f) return
     val (near, far) = living?.moonLight ?: (Color(0xFFFFF6CC) to Color(0xFFF8D47A))
     val b = 0.5f - 0.5f * cos(t * 2 * PI.toFloat() / 7f)
+    // тонкий месяц светит слабо, настоящая полная луна ярче обычного
+    val power = living?.shade?.power() ?: 1f
     val rad = r * (1.55f + 0.5f * b)
-    drawCircle(Brush.radialGradient(listOf(near.copy(alpha = 0.12f + 0.2f * b), far.copy(alpha = 0.06f + 0.08f * b), Color.Transparent), c, rad), rad, c)
+    drawCircle(Brush.radialGradient(listOf(near.copy(alpha = (0.12f + 0.2f * b) * power), far.copy(alpha = (0.06f + 0.08f * b) * power), Color.Transparent), c, rad), rad, c)
     if (flash > 0.01f) { val w = r * 4.2f; drawCircle(Brush.radialGradient(listOf(near.copy(alpha = 0.75f * flash), far.copy(alpha = 0.26f * flash), Color.Transparent), c, w), w, c) }
 }
 

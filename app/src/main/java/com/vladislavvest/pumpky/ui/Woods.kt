@@ -19,6 +19,7 @@ import kotlin.random.Random
 class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.forest_sky, bias = 0.5f) {
     override val moon = Offset(594f, 326f)
     override val moonR = 122f
+    override val shade = MoonShade(res, R.drawable.moon_forest, R.drawable.moon_forest_halo)
 
     /** Сидит и воет, стоит на задних лапах и воет, нюхает след, смотрит на тебя. */
     private val wolves by lazy { listOf(R.drawable.wolf1, R.drawable.wolf2, R.drawable.wolf3, R.drawable.wolf4).map { picture(it) } }
@@ -37,12 +38,6 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
     private var hogLeft = false
     private var hogShift = 0f
     private val hogSoon = Chance(55f, 130f)
-    private var starAt = -100f
-    private var starFrom = Offset(250f, 90f)
-    private var starSide = 1f
-    private var wished = -100f
-    private var wishAt = Offset.Zero
-    private val starSoon = Chance(45f, 100f)
 
     /** Пара глаз в кустах. [run] — куда удирает. */
     private class Eyes(val at: Offset, val size: Float, val phase: Float, val run: Float)
@@ -56,9 +51,9 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
         Trick(tr("Ведьма (поймай её пальцем)", "Witch (catch her with a finger)")) { t, s -> flyBy(if (Random.nextBoolean()) 1f else -1f, t, s) },
         Trick(tr("Ёжик за камнем (нажми на него)", "Hedgehog behind the stone (tap it)")) { t, s -> peek(t, s) },
         Trick(tr("Глаза в кустах", "Eyes in the bushes")) { t, _ -> watch(t) },
-        Trick(tr("Падающая звезда", "Shooting star")) { t, _ -> star(t) },
         Trick(tr("Кошка охотится на светлячка", "The cat hunts a firefly")) { _, _ -> CatHunt.call() },
         Trick(tr("Сова на камне (разбуди её)", "The owl on the stone (wake her)")) { t, s -> callOwl(t, s) },
+        Trick(tr("Луна: весь месяц за 14 секунд", "The moon: a whole month in 14 seconds")) { t, _ -> shade.demo(t) },
     )
 
     private fun howl(t: Float, stage: Stage) {
@@ -101,14 +96,13 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
         hogAt = t; hogScared = -100f
         hogStone = stone ?: STONES.random(); hogLeft = Random.nextBoolean()
         hogShift = (Random.nextFloat() - 0.5f) * hogStone.play
-        stage?.run { sfx.rustle() }
     }
 
     /** Нажали на ёжика: фыркнул, развернулся и спрятался. */
     private fun scareHog(t: Float, stage: Stage) {
         if (hogScared > 0f) return
         hogScared = t
-        stage.sfx.snort(); stage.bump("hog"); stage.after(1_000) { stage.sfx.rustle() }
+        stage.sfx.snort(); stage.bump("hog")
     }
 
     private fun watch(t: Float) {
@@ -117,30 +111,14 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
         eyes = BUSHES.shuffled().take(2 + Random.nextInt(2)).map { Eyes(it, 0.8f + Random.nextFloat() * 0.5f, Random.nextFloat() * 4f, if (Random.nextBoolean()) 1f else -1f) }
     }
 
-    private fun star(t: Float) {
-        if (t - starAt in 0f..STAR) return
-        starAt = t; starSide = if (Random.nextBoolean()) 1f else -1f
-        starFrom = Offset(if (starSide > 0) 130f + Random.nextFloat() * 200f else 970f - Random.nextFloat() * 200f, 60f + Random.nextFloat() * 90f)
-    }
-
-    private fun starPlace(t: Float): Offset {
-        val u = (t - starAt) / STAR
-        return Offset(starFrom.x + starSide * 640f * u, starFrom.y + 330f * u + 60f * u * u)
-    }
-
     override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean = witch.tap(p, minR, t, stage) { text, at, place -> speak(text, at, place = place) }
 
     /** Садится на тот камень, что ближе: ёжик тогда выглядывает из-за дальнего. */
     override val perch = Perch(Offset(600f, 1684f), 176f)
 
     override fun tap(p: Offset, minR: Float, t: Float, stage: Stage): Hit {
-        if (t - starAt in 0f..STAR && (p - starPlace(t)).getDistance() < maxOf(120f, minR * 2.4f)) {
-            wishAt = starPlace(t); wished = t; starAt = -100f
-            stage.sfx.firefly(); stage.say(WISHES.random().let { tr(it.first, it.second) })
-            return Hit.DONE
-        }
         if (t - eyesAt in 0.6f..EYES && fledAt < 0f && eyes.any { (p - it.at).getDistance() < maxOf(70f, minR * 1.6f) }) {
-            fledAt = t; stage.sfx.rustle()
+            fledAt = t
             return Hit.DONE
         }
         if (hogOut(t) && t - hogAt > 0.4f && abs(p.x - hogStone.x - hogShift) < maxOf(130f, minR * 1.5f) && p.y in hogStone.top - 190f..hogStone.top + 90f) { scareHog(t, stage); return Hit.DONE }
@@ -162,9 +140,8 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
 
     override fun DrawScope.draw(f: Fit, t: Float, dt: Float) {
         place(image, f, 0f, 0f)
-        if (starSoon.due(dt)) star(t)
+        shade.run { draw(f, moon, t) }
         if (eyesSoon.due(dt)) watch(t)
-        shootingStar(f, t)
         werewolf(f, t)
         glances(f, t)
         hog(f, t)
@@ -229,41 +206,17 @@ class WoodsScene(res: Resources) : Living(res, R.drawable.forest, R.drawable.for
         }
     }
 
-    private fun DrawScope.shootingStar(f: Fit, t: Float) {
-        val u = (t - starAt) / STAR
-        if (u in 0f..1f) {
-            val a = smooth(u / 0.12f) * (1f - smooth((u - 0.75f) / 0.25f))
-            val head = starPlace(t); val tail = starPlace(t - 0.42f)
-            val h = f.toScreen(head.x, head.y); val e = f.toScreen(tail.x, tail.y)
-            drawLine(Brush.linearGradient(listOf(Color.Transparent, Color(0xFFBFD8FF).copy(alpha = 0.7f * a), Color.White.copy(alpha = a)), e, h), e, h, 3.6f * f.k, androidx.compose.ui.graphics.StrokeCap.Round)
-            val r = 20f * f.k
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = a), Color(0xFFBFD8FF).copy(alpha = 0.35f * a), Color.Transparent), h, r), r, h)
-        }
-        val s = t - wished
-        if (s in 0f..1.6f) repeat(18) { i ->
-            val v = 1f - (1f - s / 1.6f) * (1f - s / 1.6f)
-            val ang = i * 2 * PI.toFloat() / 18; val far = (60f + i * 37 % 70) * v
-            drawCircle(Color(0xFFFFF3C4).copy(alpha = 1f - s / 1.6f), 4f * (1.2f - v) * f.k, f.toScreen(wishAt.x + cos(ang) * far, wishAt.y + sin(ang) * far + 40f * v * v))
-        }
-    }
-
     private companion object {
         const val IMAGE_W = 1100f
         const val HOG = 6.5f
         /** Через столько после испуга ёжика уже нет. */
         const val FLED = 2f
         const val EYES = 9f
-        const val STAR = 2.4f
         val BUSHES = listOf(Offset(905f, 1020f), Offset(870f, 1130f), Offset(930f, 1480f), Offset(770f, 1530f), Offset(170f, 1490f), Offset(300f, 1010f))
         /** Камень, за которым прячется ёжик: верхний край, середина, насколько можно сдвинуться, где нажимать. */
         class Stone(val edge: List<Offset>, val x: Float, val top: Float, val play: Float, val box: androidx.compose.ui.geometry.Rect)
         val STONES = listOf(Stone(listOf(Offset(240f, 1800f), Offset(395f, 1762f), Offset(440f, 1712f), Offset(500f, 1690f), Offset(590f, 1674f), Offset(650f, 1692f), Offset(695f, 1735f), Offset(725f, 1782f), Offset(860f, 1800f)), 570f, 1674f, 90f, androidx.compose.ui.geometry.Rect(395f, 1690f, 725f, 1810f)),
             Stone(listOf(Offset(240f, 1700f), Offset(335f, 1655f), Offset(362f, 1625f), Offset(400f, 1596f), Offset(440f, 1588f), Offset(520f, 1602f), Offset(575f, 1620f), Offset(620f, 1652f), Offset(760f, 1690f)), 465f, 1588f, 70f, androidx.compose.ui.geometry.Rect(335f, 1560f, 625f, 1690f)),
-        )
-        val WISHES = listOf(
-            "🌠 Успел! Загадай желание" to "🌠 Got it! Make a wish",
-            "🌠 Желание принято, лес постарается" to "🌠 Wish received, the forest will try",
-            "🌠 Поймал звезду! Теперь всё получится" to "🌠 You caught a star! It will all work out",
         )
     }
 }

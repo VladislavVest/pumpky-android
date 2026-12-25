@@ -34,6 +34,8 @@ object Notifier {
     private const val CH_GOAL = "goal"
     private const val CH_ALARM = "alarm"
     private const val CH_BREAK = "break"
+    private const val CH_REMIND = "remind"
+    private const val REMIND_ID = 30
     private const val CH_SILENT = "silent"
 
     fun createChannels(ctx: Context) {
@@ -54,6 +56,7 @@ object Notifier {
                 ch(CH_GOAL, tr("Цель достигнута", "Goal reached"), NotificationManager.IMPORTANCE_HIGH, R.raw.owl),
                 ch(CH_ALARM, tr("Таймер", "Timer"), NotificationManager.IMPORTANCE_HIGH, R.raw.alarm),
                 ch(CH_BREAK, tr("Помидоро", "Pomodoro"), NotificationManager.IMPORTANCE_HIGH, R.raw.chime),
+                ch(CH_REMIND, tr("Напоминания о делах", "Task reminders"), NotificationManager.IMPORTANCE_HIGH, R.raw.owl),
                 ch(CH_SILENT, tr("Сигналы без звука", "Silent signals"), NotificationManager.IMPORTANCE_DEFAULT, null),
             )
         )
@@ -159,6 +162,27 @@ object Notifier {
         if (sig == Signal.ALARM && !silent) quietLater(ctx)
     }
 
+    /** Сова напоминает о деле [p]. */
+    fun remind(ctx: Context, glade: Int, p: com.vladislavvest.pumpky.data.Pumpkin) {
+        if (!allowed(ctx)) return
+        val app = ctx.applicationContext as PumpkyApp
+        val g = app.game.world.view(glade)
+        val silent = app.prefs.muted && !app.prefs.signalsIgnoreMute
+        val key = glade * 1000 + p.id
+        val later = PendingIntent.getBroadcast(
+            ctx, 100_000 + key, Intent(ctx, SignalReceiver::class.java).setAction(SignalReceiver.LATER).putExtra(SignalReceiver.GLADE, glade).putExtra(SignalReceiver.PUMPKIN, p.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(ctx, if (silent) CH_SILENT else CH_REMIND)
+            .setSmallIcon(R.drawable.ic_notify).setColor(0xFFFF9F43.toInt())
+            .setContentTitle("🦉 " + app.game.titleOf(g, p)).setContentText((if (app.game.world.glades.size > 1) app.game.gladeName(g) + ". " else "") + tr("Пора. Сова напомнила, как и просили", "It's time. The owl reminds you, as asked"))
+            .setAutoCancel(true).setContentIntent(openApp(ctx)).setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .addAction(0, tr("Через 10 минут", "In 10 minutes"), later).build()
+        runCatching { NotificationManagerCompat.from(ctx).notify("remind$key", REMIND_ID, n) }
+    }
+
+    fun clearRemind(ctx: Context, glade: Int, id: Int) = NotificationManagerCompat.from(ctx).cancel("remind${glade * 1000 + id}", REMIND_ID)
+
     /** Через минуту будильник замолкает, а само уведомление остаётся. */
     private fun quietLater(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
@@ -190,14 +214,17 @@ class SignalReceiver : BroadcastReceiver() {
             TICK -> { app.game.tick(); app.game.changed() }
             PAUSE -> app.game.pauseEverywhere()
             RESUME -> { app.game.resumeAfterBreak(intent.getIntExtra(GLADE, 0).takeIf { app.game.world.has(it) } ?: app.game.world.current); Notifier.clearSignals(ctx) }
+            LATER -> { val g = intent.getIntExtra(GLADE, 0); val id = intent.getIntExtra(PUMPKIN, 0); app.game.answer(g, id, later = 10); Notifier.clearRemind(ctx, g, id) }
             QUIET -> Notifier.quietAlarm(ctx)
             // телефон включили, перевели часы или обновили приложение: таймер надо завести заново
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> { app.game.tick(); app.game.changed() }
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> { app.game.tick(); app.game.changed() }
         }
     }
 
     companion object {
         const val GLADE = "glade"
+        const val PUMPKIN = "pumpkin"
+        const val LATER = "com.vladislavvest.pumpky.LATER"
         const val TICK = "com.vladislavvest.pumpky.TICK"
         const val PAUSE = "com.vladislavvest.pumpky.PAUSE"
         const val RESUME = "com.vladislavvest.pumpky.RESUME"

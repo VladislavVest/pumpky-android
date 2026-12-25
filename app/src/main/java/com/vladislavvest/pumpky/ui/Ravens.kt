@@ -74,6 +74,12 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private var talkAt = -100f
     private var talkTill = -100f
 
+    // дождь
+    private val grumbleSoon = Chance(45f, 100f)
+    private var grumbleAt = Float.MAX_VALUE
+    private var wasRain = false
+    private val cheerSoon = Chance(20f, 55f)
+
     // перо
     private val feather by lazy { picture(R.drawable.feather) }
     private val featherSoon = Chance(35f, 90f)
@@ -187,6 +193,8 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         Trick(tr("Фигура оборачивается сама", "The figure turns on its own")) { t, s -> peek(t, s) },
         Trick(tr("Фигура просыпается, стая закрывает экран", "The figure wakes, ravens cover the screen")) { t, s -> wake(t, s) },
         Trick(tr("Вороны болтают", "The ravens chat")) { t, s -> chat(Random.nextInt(4), t, s) },
+        Trick(tr("Вороны ругаются на дождь", "The ravens grumble at the rain")) { t, s -> grumble(t, s) },
+        Trick(tr("Вороны поздравляют с Новым годом", "The ravens wish a happy New Year")) { t, s -> congratulate(t, s) },
         Trick(tr("Падает перо (поймай его)", "A feather falls (catch it)")) { t, s -> drop(t, s) },
         Trick(tr("Сова в гостях у воронов", "An owl visits the ravens")) { t, s -> callOwl(t, s) },
         Trick(tr("Воронья карусель", "The raven carousel")) { t, s -> spin(CENTER, if (Random.nextBoolean()) 1f else -1f, t, s) },
@@ -200,7 +208,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private fun sunset(t: Float, stage: Stage) {
         if (t - sunsetAt in 0f..NIGHTFALL) return
         sunsetAt = t
-        stage.sfx.gust(); stage.after(4_200) { stage.sfx.rustle() }; stage.after(5_200) { stage.sfx.whisper() }
+        stage.sfx.gust(); stage.after(5_200) { stage.sfx.whisper() }
     }
 
     /** Сколько раз нажал, столько раз он и каркнет. */
@@ -222,7 +230,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private fun wind(side: Float, t: Float, stage: Stage?) {
         if (t - gust.at in 0f..WIND / gust.speed * 0.8f) return
         gust = Gust(t, side)
-        stage?.run { sfx.gust(gust.power); after((500 / gust.speed).toLong()) { sfx.rustle() } }
+        stage?.run { sfx.gust(gust.power) }
     }
 
     private fun peek(t: Float, stage: Stage) {
@@ -320,6 +328,21 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         say(0, t)
     }
 
+    /** Орут «С Новым годом!», иногда хором. */
+    private fun congratulate(t: Float, stage: Stage): Boolean = shout(Jokes.Kind.NEWYEAR, t, stage)
+
+    /** Пошёл дождь: отряхиваются и ворчат. false — сейчас не до того. */
+    private fun grumble(t: Float, stage: Stage): Boolean = shout(Jokes.Kind.RAIN, t, stage)
+
+    /** Подпрыгнул, каркнул и пошёл разговор. false — сейчас не до того. */
+    private fun shout(kind: Jokes.Kind, t: Float, stage: Stage): Boolean {
+        val who = Random.nextInt(4)
+        if (t < chatTill || court(t) || owlSits(t) || !free(who, t)) return false
+        hopAt = t; stage.sfx.caw(0.6f); stage.after(260) { stage.sfx.caw(0.45f) }
+        converse(Jokes.next(kind).split(" | "), who, MATES[who], t + 0.2f, stage)
+        return true
+    }
+
     private fun voice(i: Int, text: String, t: Float): Float {
         val r = ravens[i]
         val secs = speak(text, t, if (i < 2 && owlSits(t)) null else { f -> f.toScreen(r.pos.x, r.pos.y + r.sitting.height / 2f * r.zoom) }) { f ->
@@ -352,7 +375,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         if (t > tugAt) {
             // не долетел: в другой раз
             if (ravens[sneaker].settled) {
-                stage.bump("tug"); stage.sfx.rustle()
+                stage.bump("tug")
                 val secs = tugOwl(t + 0.1f, stage)
                 hopAt = t + 0.35f
                 stage.after(350) { stage.sfx.caw(0.9f) }
@@ -432,7 +455,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private fun scarecrow(t: Float, stage: Stage) {
         if (t in strawAt..strawTill) return
         strawAt = t; strawTill = t + 34f; sneezeAt = -100f
-        stage.sfx.rustle(); stage.after(500) { stage.sfx.creak() }; stage.after(1_700) { stage.sfx.caw(0.5f) }
+        stage.after(1_700) { stage.sfx.caw(0.5f) }
     }
 
     private fun strawUp(t: Float) = if (t in strawAt..strawTill) smooth((t - strawAt) / 1.3f) * (1f - smooth((t - strawTill + 1.2f) / 1.1f)) else 0f
@@ -440,11 +463,9 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
     private fun achoo(t: Float, stage: Stage) {
         if (t - sneezeAt in 0f..SNEEZE) return
         sneezeAt = t; strawTill = max(strawTill, t + SNEEZE + 5f)
-        stage.sfx.creak()
         stage.after((INHALE * 1000).toLong()) { stage.sfx.snort(); stage.sfx.gust(1f); stage.bump("scarecrow") }
         stage.after(((INHALE + 0.3f) * 1000).toLong()) { stage.sfx.caw(0.8f) }
         speak(SNEEZES.random().let { tr(it.first, it.second) }, t + INHALE) { it.toScreen(STRAW.x + 20f, 1052f) }
-        stage.after(5_500) { stage.sfx.rustle() }
     }
 
     /** Напугались чиха или пугало уже прячется: с рук улетают. */
@@ -535,13 +556,13 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         // стаю спугнули: без публики король не остаётся
         if (away(t)) { leave(t, stage); return }
         if (t < spinTill || spilled.isNotEmpty()) { nextAt = t + 0.8f; return }
-        if (!cheered && t >= chorusAt) cheer(t, stage)
+        if (!cheered && t >= chorusAt) congratulate(t, stage)
         if (theftAt > kingAt) theft(t, stage)
         if (quarrel.isNotEmpty()) { squabble(t, stage); return }
         if (!quarrelled && owlSits(t) && !errand(t) && t > chorusAt + CHORUS) { quarrelled = true; hush(t); plot.addFirst(Beat.QUARREL); nextAt = min(nextAt, t + 0.3f) }
         if (t < nextAt || t < chatTill || errand(t)) return
         when (plot.removeFirstOrNull()) {
-            Beat.BOW -> { bowAt = t; bowing = t; nextAt = t + 3 * BOW_STEP + 1.5f; for (i in 0..3) stage.after((i * BOW_STEP * 1000).toLong()) { stage.sfx.rustle() } }
+            Beat.BOW -> { bowAt = t; bowing = t; nextAt = t + 3 * BOW_STEP + 1.5f }
             Beat.CROWN -> { theftAt = t; theftStep = 0; nextAt = t + THEFT + 0.5f }
             Beat.GIFT -> { gift = Loot(Random.nextInt(kinds), t, GIFT, 0f).also { it.by = 1 }; nextAt = t + 1f; if (free(0, t)) converse(Jokes.next(Jokes.Kind.COURT).split(" | ").take(2), 0, 3, t + 0.4f, stage) }
             Beat.DECREE -> { proclaim(t, stage); nextAt = chorusAt + CHORUS + 0.4f }
@@ -691,7 +712,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         loot = itemOf(joke); lootAt = t + wait
         lootTill = lootAt + 0.3f + speak(joke, lootAt + 0.3f, { it.toScreen(NEST.x, NEST.y + 14f) }) { it.toScreen(NEST.x, NEST.y - 218f) }
         if (help) fetchTill = lootTill
-        stage.after((wait * 1000).toLong()) { stage.sfx.rustle(); stage.sfx.light(); stage.bump("nest") }
+        stage.after((wait * 1000).toLong()) { stage.sfx.light(); stage.bump("nest") }
     }
 
     private val kinds get() = treasures.width / 150
@@ -713,7 +734,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         val all = (0 until kinds).shuffled(); val first = Random.nextInt(2)
         for (i in 0 until n) spilled += Loot(all[i % all.size], t + 0.09f * i, Offset(SPREAD[i].x + Random.nextInt(-14, 15), SPREAD[i].y), 260f + 190f * Random.nextFloat())
         spiltOf = n; spiltAt = t; wiggleAt = t
-        stage.sfx.rustle(); stage.sfx.creak(); stage.bump("spill")
+        stage.bump("spill")
         // каждая звенит по-своему, когда падает на землю
         spilled.forEachIndexed { i, l -> stage.after(((l.at + l.fall - t) * 1000).toLong()) { stage.sfx.note(CHIME[(i * 3 + first) % CHIME.size]) } }
         stage.after(700) { stage.sfx.caw(0.9f) }; stage.after(1_900) { stage.sfx.caw(0.6f) }
@@ -747,7 +768,7 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         if (l.since < 0f) { l.since = t; return }
         if (t - l.since < 0.4f) return
         l.since = -1f
-        if (l.held) { l.held = false; done() } else { l.held = true; stage.sfx.rustle() }
+        if (l.held) { l.held = false; done() } else { l.held = true }
     }
 
     private fun DrawScope.shiny(kind: Int, c: Offset, d: Float, turn: Float, alpha: Float = 1f) =
@@ -1075,6 +1096,12 @@ class RavensScene(res: Resources) : Living(res, R.drawable.ravens, R.drawable.ra
         fussed = fuss
         visit(t, stage)
         work(t, stage)
+        val rain = com.vladislavvest.pumpky.PumpkyApp.instance.prefs.rain > 0
+        if (rain != wasRain) { wasRain = rain; grumbleAt = if (rain) t + 5f else Float.MAX_VALUE }
+        if (rain && grumbleSoon.due(d)) grumbleAt = min(grumbleAt, t)
+        // праздник: вороны поздравляют всех
+        if (NewYear.party() || CatHat.forced) { if (cheerSoon.due(d)) congratulate(t, stage) }
+        if (t > grumbleAt && grumble(t, stage)) grumbleAt = Float.MAX_VALUE
         if (featherSoon.due(d)) drop(t, stage)
         if (strawSoon.due(d)) scarecrow(t, stage)
         if (kingSoon.due(d) || kingWaits) king(t, stage)

@@ -157,7 +157,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         if (test == null && !zen && !goalOpen && !alarmOpen && editing == null && game.supportDue()) Pranks.card = Pranks.Card.SUPPORT
     }
     // на Xiaomi один раз, когда впервые завели таймер, цель или дело
-    val waits = game.world.alarmAt != null || game.world.anyRunning || s.goalSince != null
+    val waits = game.world.alarmAt != null || game.world.anyRunning || s.goalSince != null || s.pumpkins.any { it.remindAt != null }
     LaunchedEffect(waits, alarmOpen, goalOpen) {
         if (!waits || alarmOpen || goalOpen || prefs.batteryAsked || !Xiaomi.here) return@LaunchedEffect
         delay(2_000)
@@ -232,6 +232,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         if (prefs.cat) GardenCat(zen, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (zen) 6.dp else 66.dp), startCat) { places.values.maxOfOrNull { c -> if (c.isAttached) c.boundsInRoot().bottom else 0f } ?: 0f }
         BurstLayer(bursts)
         combos.forEach { (key, c) -> androidx.compose.runtime.key(key) { ComboLabel(c) { combos.remove(key) } } }
+        if (!zen) Grumble(places) { trash.dragging || editing != null || toast != null }
         if (bats) Bats { bats = false }
         robbed?.let { id ->
             HatThief(id, { places[id]?.takeIf { it.isAttached && !zen }?.let { androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) } }) { robbed = null }
@@ -299,6 +300,7 @@ fun GardenScreen(openMenu: () -> Unit, openStats: () -> Unit, startCat: Boolean 
         Pranks.Card.BATTERY -> BatteryDialog { Pranks.card = null }
         null -> Unit
     }
+    if (Pranks.wish) WishDialog { Pranks.wish = false }
     Pranks.shot?.let { PostcardView(it) { Pranks.shot = null } }
     Pranks.note?.let { NoteView(it) { Pranks.note = null } }
     Pranks.paper?.let { PaperView(it) { Pranks.paper = null } }
@@ -335,6 +337,41 @@ private fun ComboLabel(c: Combo, onDone: () -> Unit) {
         modifier = Modifier.offset { with(d) { IntOffset((c.at.x - 26.dp.toPx()).toInt(), (c.at.y - 62.dp.toPx() - 34.dp.toPx() * a.value).toInt()) } }
             .graphicsLayer { val v = a.value; alpha = if (v < 0.2f) v * 5 else 1 - (v - 0.2f) / 0.8f; val k = if (v < 0.2f) 0.6f + v * 3.2f else 1.24f - v * 0.24f; scaleX = k; scaleY = k },
     )
+}
+
+/** Забытая тыква ворчит: первый раз вскоре после захода, потом раз в несколько минут. */
+@Composable
+private fun Grumble(places: Map<Int, LayoutCoordinates>, busy: () -> Boolean) {
+    val app = PumpkyApp.instance
+    var said by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    val asked = remember { Pranks.grumble }
+    val held by rememberUpdatedState(busy)
+    LaunchedEffect(Pranks.grumble) {
+        val now = Pranks.grumble != asked
+        delay(if (now) 1_300L else 12_000L + kotlin.random.Random.nextLong(14_000))
+        while (true) {
+            val old = app.game.state.pumpkins.filter { p -> (p.id == Pranks.dusty || com.vladislavvest.pumpky.data.Chores.dust(p, System.currentTimeMillis()) > 0f) && places[p.id]?.takeIf { it.isAttached }?.boundsInRoot()?.let { it.height > 0 } == true }
+            if (old.isNotEmpty() && !app.prefs.focus && app.foreground && !held()) {
+                val text = Jokes.next(Jokes.Kind.DUSTY)
+                said = old.random().id to text
+                delay((Jokes.seconds(text) * 1000).toLong() + 600)
+                said = null
+            }
+            delay(180_000L + kotlin.random.Random.nextLong(180_000))
+        }
+    }
+    DisposableEffect(Unit) { onDispose { Pranks.dusty = null } }
+    said?.let { (id, text) ->
+        val at = places[id]?.takeIf { it.isAttached }?.boundsInRoot() ?: return@let
+        // облачко над тыквой, целиком на экране
+        androidx.compose.ui.layout.Layout({ Cloud(text) }) { m, c ->
+            val p = m.first().measure(c.copy(minWidth = 0, minHeight = 0, maxWidth = minOf(c.maxWidth, 230.dp.roundToPx())))
+            layout(c.maxWidth, c.maxHeight) {
+                val edge = 8.dp.roundToPx()
+                p.place((at.center.x.toInt() - p.width / 2).coerceIn(edge, maxOf(edge, c.maxWidth - p.width - edge)), (at.top.toInt() - p.height + 10.dp.roundToPx()).coerceAtLeast(edge))
+            }
+        }
+    }
 }
 
 /** Корзина в углу: появляется, пока карточку держат в руке. */
@@ -672,8 +709,10 @@ private fun PumpkinCard(
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val ms = p.ms(if (p.running) game.now else 0L)
+        val dust by androidx.compose.animation.core.animateFloatAsState(if (Pranks.dusty == p.id) 1f else com.vladislavvest.pumpky.data.Chores.dust(p, System.currentTimeMillis()), androidx.compose.animation.core.tween(900), label = "dust")
+        Box(Modifier.fillMaxWidth()) {
         PumpkinPicture(
-            p, skin, grow = if (p.popped) 0f else (ms.toFloat() / GameLogic.CANDLE_MS).coerceIn(0f, 1f), candle = !p.popped && ms >= GameLogic.CANDLE_MS,
+            p, skin, web = { dust }, grow = if (p.popped) 0f else (ms.toFloat() / GameLogic.CANDLE_MS).coerceIn(0f, 1f), candle = !p.popped && ms >= GameLogic.CANDLE_MS,
             modifier = Modifier.fillMaxWidth().height(74.dp).onGloballyPositioned(onPlace)
                 .graphicsLayer {
                     val b = fright.value
@@ -688,8 +727,10 @@ private fun PumpkinCard(
                 .clickable(quiet, null, onClick = onPumpkin)
                 .semantics { contentDescription = if (p.popped) tr("Посадить заново: ", "Replant: ") + title else tr("Лопнуть: ", "Pop: ") + title },
             angle = { val per = 3f + (seed % 5) * 0.35f; 2.5f * sin(2 * PI.toFloat() * (clock() / per + (seed % 7) * 0.13f)) },
-            glow = { if (p.running) 0.55f + 0.45f * sin(clock() * 2.6f) else 0f },
+            glow = { if (p.running) 0.55f + 0.45f * sin(clock() * 2.6f) else 0f }, clock = clock,
         )
+        PlanMark(p, Modifier.align(Alignment.TopStart))
+        }
         val pill = RoundedCornerShape(10.dp)
         Box(
             Modifier.fillMaxWidth().clip(pill).background(if (p.popped) Color(0x2E10B981) else if (p.running) Color(0x33FF9F43) else Color(0x8F0A0E18))

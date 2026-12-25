@@ -36,7 +36,7 @@ class Sfx(private val app: PumpkyApp) {
     private val squeakId = pool.load(app, R.raw.squeak, 1)
     private val noteId = pool.load(app, R.raw.note, 1)
     private val bellId = pool.load(app, R.raw.bell, 1)
-    private val splashId = pool.load(app, R.raw.splash, 1)
+    private val splashes = Deck(R.raw.water1, R.raw.water2)
     private val golden = pool.load(app, R.raw.golden, 1)
     private val owlId = pool.load(app, R.raw.owl, 1)
     private val purr = pool.load(app, R.raw.purr, 1)
@@ -94,7 +94,7 @@ class Sfx(private val app: PumpkyApp) {
     /** Избушка: свет, скрип досок, шаг лапой, кто-то в темноте. */
     fun light() = play(click, 0.18f, 0.68f)
     fun knock() = play(stompId, 0.18f, 1.7f)
-    fun creak() = play(creakId, 0.22f, 0.8f + (Math.random() * 0.3).toFloat())
+    fun creak() = play(creakId, 0.09f, 0.92f + (Math.random() * 0.14).toFloat())
     fun stomp() { play(stompId, 0.6f, 0.9f + (Math.random() * 0.2).toFloat()); vibrate(longArrayOf(0, 35)) }
     fun whisper() = play(winds.random(), 0.35f, 0.7f)
 
@@ -136,8 +136,8 @@ class Sfx(private val app: PumpkyApp) {
     /** Выпало что-то редкое. */
     fun gold() = play(golden, 0.5f)
     fun bell() = play(bellId, 0.65f)
-    fun splash() = play(splashId, 0.55f, 0.85f + (Math.random() * 0.3).toFloat())
-    fun rustle() = play(snowId, 0.2f, 1.1f + (Math.random() * 0.25).toFloat())
+    /** Болото у избушки: две записи по очереди. */
+    fun splash() = play(splashes.next(), 0.5f, 0.94f + (Math.random() * 0.12).toFloat())
     /** Кошка приземлилась: глухо и очень тихо, без хруста. */
     fun paws() = play(pawsId, 0.18f, 0.92f + (Math.random() * 0.16).toFloat())
     fun thud() { play(snowId, 0.6f, 0.75f); vibrate(longArrayOf(0, 30)) }
@@ -170,6 +170,9 @@ class Sfx(private val app: PumpkyApp) {
         play(thunders[i], ((if (i < 3) 0.7f else 0.4f) + 0.3f * power) * app.prefs.thunderVolume / 100f, 0.82f + Math.random().toFloat() * 0.3f)
     }
 
+    /** Далёкий салют: глухой раскат грома, едва слышно. */
+    fun salute() = play(thunders[(0..2).random()], 0.34f * app.prefs.thunderVolume / 100f, 1.15f + (Math.random() * 0.2).toFloat())
+
     fun ghost() {
         play(winds.random(), 0.7f, 0.6f)
         play(winds.random(), 0.4f, 0.8f)
@@ -188,7 +191,7 @@ class Sfx(private val app: PumpkyApp) {
         if (p.muted && !p.signalsIgnoreMute) return
         stopSignal()
         val (res, vol) = when (sig) {
-            Signal.GOAL -> R.raw.owl to 0.8f
+            Signal.GOAL, Signal.REMIND -> R.raw.owl to 0.8f
             Signal.ALARM -> R.raw.alarm to 0.85f
             else -> R.raw.chime to 0.6f
         }

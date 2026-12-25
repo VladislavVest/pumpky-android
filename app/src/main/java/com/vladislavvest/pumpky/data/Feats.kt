@@ -85,6 +85,14 @@ object Feats {
         return (-1..1).any { abs(fullMoonAt(k + it + 0.5) - days) < 0.75 }
     }
 
+    /** Сколько дней прошло от прошлого полнолуния и сколько осталось до следующего. */
+    fun fullMoons(wall: Long): Pair<Double, Double> {
+        val days = (wall - EPOCH) / 86_400_000.0
+        val k = floor(days / MONTH)
+        val all = (-2..2).map { fullMoonAt(k + it + 0.5) }
+        return days - all.last { it <= days } to all.first { it > days } - days
+    }
+
     /** Момент полнолуния в днях от новолуния 6 января 2000 года (Meeus, главные поправки). */
     private fun fullMoonAt(k: Double): Double {
         fun rad(d: Double) = d * PI / 180

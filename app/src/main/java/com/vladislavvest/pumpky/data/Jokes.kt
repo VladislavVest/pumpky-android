@@ -13,7 +13,7 @@ import kotlin.random.Random
  * Пока раздел не пройден целиком, ни одна не повторится, даже после перезапуска.
  */
 object Jokes {
-    enum class Kind { DOOR, POP, NOTE, OWL, SKELETON, WITCH, SNOWMAN, SIGN, PAPER, RAVEN, HAND, TALK, KING, NEST, COURT, GOSSIP, TUG, SPILL, CROWN, QUARREL }
+    enum class Kind { DOOR, POP, NOTE, OWL, SKELETON, WITCH, SNOWMAN, SIGN, PAPER, RAVEN, HAND, TALK, KING, NEST, COURT, GOSSIP, TUG, SPILL, CROWN, QUARREL, EYE, RAIN, DUSTY, WISH, NEWYEAR }
 
     private val loaded = HashMap<String, List<List<String>>>()
     private val sp: SharedPreferences by lazy { PumpkyApp.instance.getSharedPreferences("jokes", Context.MODE_PRIVATE) }

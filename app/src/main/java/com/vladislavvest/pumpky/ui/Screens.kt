@@ -228,7 +228,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
             }
             Section(tr("Приколы", "Pranks")) {
                 val list = remember(place) {
-                    if (place == "") Pranks.everywhere() else own.living(place)?.tricks.orEmpty().mapIndexed { i, trick -> Pranks.Test(place, trick.name, true) { living, t, stage -> living?.tricks?.getOrNull(i)?.run?.invoke(t, stage) } }
+                    if (place == "") Pranks.everywhere() else own.living(place)?.shows.orEmpty().mapIndexed { i, trick -> Pranks.Test(place, trick.name, true) { living, t, stage -> living?.shows?.getOrNull(i)?.run?.invoke(t, stage) } }
                 }
                 list.forEach { LinkRow(it.name) { Pranks.test = it; onBack() } }
             }
@@ -301,6 +301,13 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 SliderRow(tr("⛈ Гром", "⛈ Thunder"), p.thunderVolume, 0..100, { if (it == 0) tr("тихо", "silent") else "$it%" }, onDone = { app.sfx.thunder(0.5f) }) { p.thunderVolume = it }
                 if (!p.sfxOn) Text(tr("Сейчас звуки леса выключены, включить их можно в разделе «Звук и музыка».", "Forest sounds are off now, turn them on in “Sound and music”."), style = MaterialTheme.typography.bodySmall)
             }
+            // на своей картинке тумана нет
+            game.world.glades.filter { it.look != OWN_SCENE }.takeIf { it.isNotEmpty() }?.let { glades ->
+                Section(tr("Туман", "Fog")) {
+                    Text(tr("Раз в несколько минут наплывает и тает. На каждой поляне свой.", "Rolls in every few minutes and melts away. Each garden has its own."), style = MaterialTheme.typography.bodySmall)
+                    glades.forEach { g -> ToggleRow(game.gladeName(g), g.fog, sceneName(g.look)) { on -> game.setFog(g.id, on) } }
+                }
+            }
             Section(if (game.world.glades.size > 1) tr("Фон поляны «", "Background of “") + game.gladeName(game.state) + tr("»", "”") else tr("Фон", "Background")) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val look = if (own.background != null) OWN_SCENE else game.state.look
@@ -314,6 +321,7 @@ fun SettingsScreen(onBack: () -> Unit, openStats: () -> Unit, startPart: String 
                 ) { if (!own.busy) chooseImage() }
             }
             Section(tr("Жители", "Residents")) {
+                ToggleRow(tr("🌙 Луна как в небе", "🌙 Moon like in the sky"), p.moonPhase, tr("В лесу и у избушки. Сегодня: ", "In the forest and by the hut. Today: ") + remember { com.vladislavvest.pumpky.data.Moon.now() }.brief) { p.moonPhase = it }
                 StepRow(tr("Светлячки", "Fireflies"), p.fireflies, 0..10) { p.fireflies = it }
                 ToggleRow(tr("Котик", "Cat"), p.cat, tr("Гуляет по поляне. Его можно гладить", "Walks around the garden. You can pet it")) { p.cat = it }
             }

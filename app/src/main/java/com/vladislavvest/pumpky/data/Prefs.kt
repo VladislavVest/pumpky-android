@@ -29,7 +29,7 @@ class Prefs(ctx: Context) {
             loads[key] = { v ->
                 val ok = when (def) {
                     is Boolean -> v.booleanOrNull
-                    is Int -> v.intOrNull?.coerceIn(0, if (key.startsWith("pomo")) 90 else 100)
+                    is Int -> v.intOrNull?.coerceIn(0, if (key.startsWith("pomo")) 90 else if (key == "metYear") 9999 else 100)
                     is Long -> v.longOrNull
                     else -> v.takeIf { it.isString }?.content?.take(80)
                 }
@@ -74,6 +74,8 @@ class Prefs(ctx: Context) {
     var rain by int("rain", 0)
     var ownBg by bool("ownBg", false)
     var cat by bool("cat", true)
+    /** Луна в лесу и у избушки такая же, как сегодня в небе. */
+    var moonPhase by bool("moonPhase", true)
     /** Золотой кот: включается, только когда заслужен. */
     var goldCat by bool("goldCat", true)
 
@@ -103,13 +105,17 @@ class Prefs(ctx: Context) {
     var knockDay by long("knockDay", 0L)
     var knocks by int("knocks", 0, false)
     var noteDay by long("noteDay", 0L)
-    /** Кошка уже показывала новичку на луну. */
     /** Проверку приколов открыли паролем. */
     var pranksOpen by bool("pranksOpen", false, false)
+    /** Кошка уже показывала новичку на луну. */
     var moonHint by bool("moonHint", false, false)
     /** Что кошка уже подсказывала, через запятую, и через сколько прогулок скажет ещё. */
     var catHints by str("catHints", "", false)
     var catHintIn by int("catHintIn", 1, false)
+
+    /** В какой день кошка уже приносила подарок и какой Новый год уже встретили. */
+    var giftDay by long("giftDay", 0L)
+    var metYear by int("metYear", 0, false)
 
     /** Уже познакомились, уже спрашивали про батарею, что ответили на «Понравилось?» и когда всё началось. */
     var welcomed by bool("welcomed", false, false)

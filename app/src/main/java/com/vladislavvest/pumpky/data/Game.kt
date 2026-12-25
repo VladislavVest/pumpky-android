@@ -26,6 +26,15 @@ data class Pumpkin(
     val stainColor: Long? = null,
     val stainRot: Float = 0f,
     val stainScale: Float = 1f,
+    /** По каким дням дело растёт снова: бит на день, понедельник первый. 0 — не повторяется. */
+    val repeat: Int = 0,
+    /** Когда напомнить (обычное время) и на который час просили: минуты от полуночи, -1 — не просили. */
+    val remindAt: Long? = null,
+    val remindMin: Int = -1,
+    /** Напомнили, ждём ответа. */
+    val rang: Boolean = false,
+    /** Когда за дело брались в последний раз (обычное время). */
+    val careAt: Long = 0,
 ) {
     val running: Boolean get() = runSince != null
     fun ms(now: Long): Long = baseMs + (runSince?.let { (now - it).coerceAtLeast(0) } ?: 0)
@@ -88,7 +97,11 @@ data class GameState(
     val name: String = "",
     /** Вид поляны: один из [SCENES] или своя картинка [OWN_SCENE]. Пусто — ещё не выбирали, см. [look]. */
     val scene: String = "",
+    /** Временами наплывает туман. */
+    val fog: Boolean = true,
     val pumpkins: List<Pumpkin> = emptyList(),
+    /** Повторяющиеся дела, пока поляна пустая: вернутся с новой сессией. */
+    val kept: List<Pumpkin> = emptyList(),
     val summaryShown: Boolean = false,
     val goalMin: Int = 0,
     /** Долгая цель: считается только время, когда тыква в работе, и переживает новую сессию. */
@@ -133,7 +146,7 @@ data class Rules(
     val track: String? = null,
 )
 
-enum class Signal { GOAL, ALARM, BREAK_START, BREAK_END, HOUR }
+enum class Signal { GOAL, ALARM, BREAK_START, BREAK_END, HOUR, REMIND }
 
 object GameLogic {
     const val MAX = 36
@@ -184,6 +197,8 @@ object GameLogic {
         }
         Signal.BREAK_END -> s.copy(breakUntil = null, breakOver = true)
         Signal.HOUR -> s.copy(stats = s.stats.copy(achieved = s.stats.achieved + "hour_nonstop"))
+        // напоминания идут по обычным часам, их ведёт Chores
+        Signal.REMIND -> s
     }
 
     /** Прошло [d] мс: своё время поляны, помидоро и долгая цель. */

@@ -32,6 +32,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     // Сцена чуть сдвинута, чтобы на узком телефоне луна и фонарь слева оставались целыми.
     override val moon = Offset(177f, 169f)
     override val moonR = 102f
+    override val shade = MoonShade(res, R.drawable.moon_hut, R.drawable.moon_hut_halo)
     override val moonLight = Color(0xFFEFE0FF) to Color(0xFFB58CF0)
 
     /** Кусок картинки и то, насколько каждая его точка слушается дома, лап и фонаря. */
@@ -98,6 +99,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         Trick(tr("Лягушка прыгает", "The frog jumps")) { t, s -> leap(t, s) },
         Trick(tr("Сова на крыше (разбуди её)", "The owl on the roof (wake her)")) { t, s -> callOwl(t, s) },
         Trick(tr("Шутка №667, супер редкая", "Joke no. 667, super rare")) { t, s -> doorAt = t; s.sfx.knock(); golden(t, s) },
+        Trick(tr("Луна: весь месяц за 14 секунд", "The moon: a whole month in 14 seconds")) { t, _ -> shade.demo(t) },
     )
 
     private fun brew(t: Float, stage: Stage) {
@@ -145,7 +147,7 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     private fun swim(t: Float, stage: Stage) {
         val left = TRIP - (t - tripAt)
         tripAt = if (left in 2f..TRIP) t - TRIP + 2f else t
-        stage.sfx.portal()
+        stage.sfx.whisper()
     }
 
     private fun door(t: Float, stage: Stage) {
@@ -167,13 +169,11 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
     /** Из-под двери выползает записка. */
     private fun slide(at: Float, stage: Stage) {
         noteAt = at
-        stage.after(((at - clock) * 1000).toLong().coerceAtLeast(0)) { stage.sfx.rustle() }
     }
 
     private fun sweep(t: Float, stage: Stage) {
         if (t - sweepAt in 0f..SWEEP) return
         sweepAt = t
-        repeat(6) { i -> stage.after(1_200L + i * 620) { stage.sfx.rustle() } }
     }
 
     private fun leap(t: Float, stage: Stage) {
@@ -283,6 +283,8 @@ class HutScene(res: Resources) : Living(res, R.drawable.hut, R.drawable.hut_sky,
         lampDark += ((if (lampLit) 0f else 1f) - lampDark) * min(1f, dt * 8f)
         val lamp = max(lampDark, 0.24f * flicker(t, 3.7f))
         part(picture, f)
+        // под мухоморами всё плывёт, и луна на минуту снова полная
+        shade.run { draw(f, moon, t, 1f - trip) }
         smoke(f, t)
         part(lampPicture, f)
         part(windowOff, f, max(windowDark, 0.2f * flicker(t, 2.3f)))

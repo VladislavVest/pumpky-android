@@ -25,6 +25,7 @@ import com.vladislavvest.pumpky.data.MILL_SCENE
 import com.vladislavvest.pumpky.data.RAVENS_SCENE
 import com.vladislavvest.pumpky.data.STAIRS_SCENE
 import com.vladislavvest.pumpky.sound.Sfx
+import com.vladislavvest.pumpky.tr
 import kotlin.math.max
 import kotlin.math.min
 
@@ -82,6 +83,8 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     /** Луна: место, радиус, свет ближний и дальний. */
     open val moon: Offset? = null
     open val moonR = 0f
+    /** Фаза по календарю: есть не на всех полянах. */
+    open val shade: MoonShade? = null
     open val moonLight = Color(0xFFFFF6CC) to Color(0xFFF8D47A)
 
     fun fit(size: Size) = Fit(size, base.width.toFloat(), base.height.toFloat(), bias)
@@ -106,6 +109,12 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
     /** Когда экрана касались в последний раз. */
     var touchedAt = -1f
     open val tricks: List<Trick> = emptyList()
+    /** Всё, что можно показать на этой сцене: её приколы и туман. */
+    val shows: List<Trick> get() = tricks + Trick(tr("Наплывает туман", "Fog rolls in")) { t, _ -> fog.roll(t) }
+
+    /** Свой туман у каждой сцены. */
+    lateinit var fog: Fog
+        private set
 
     /** Провели пальцем через луну. */
     protected fun crossesMoon(from: Offset, to: Offset): Boolean {
@@ -291,7 +300,9 @@ abstract class Living(protected val res: Resources, picture: Int, sky: Int, priv
         private val SMOKE = ColorFilter.tint(Color(0xFFAFA3C4))
 
         /** Сцена по её имени, null — своя картинка. */
-        fun of(res: Resources, look: String): Living? = when (look) {
+        fun of(res: Resources, look: String): Living? = make(res, look)?.also { it.fog = Fog.of(res, look) }
+
+        private fun make(res: Resources, look: String): Living? = when (look) {
             FOREST_SCENE -> WoodsScene(res)
             HUT_SCENE -> HutScene(res)
             STAIRS_SCENE -> StairsScene(res)

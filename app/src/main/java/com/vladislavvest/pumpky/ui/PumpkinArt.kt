@@ -79,7 +79,7 @@ internal val GOLD = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
  * [glow] 0..1 — дыхание света, пока таймер идёт.
  */
 @Composable
-fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifier: Modifier = Modifier, angle: () -> Float = { 0f }, glow: () -> Float = { 0f }) {
+fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifier: Modifier = Modifier, angle: () -> Float = { 0f }, glow: () -> Float = { 0f }, web: () -> Float = { 0f }, clock: () -> Float = { 0f }) {
     val res = LocalContext.current.resources
     val image = remember(skin.id, p.popped) { picture(res, if (p.popped) skin.broken else skin.intact) }
     val filter = remember(p.hue, p.golden) { if (p.golden) GOLD else hue(p.hue) }
@@ -108,6 +108,7 @@ fun PumpkinPicture(p: Pumpkin, skin: Skin, grow: Float, candle: Boolean, modifie
                 drawCircle(Brush.radialGradient(0f to Color(0xCCFFF1B0), 0.4f to Color(0x80FDA54A), 1f to Color.Transparent, center = c, radius = r), r, c, blendMode = BlendMode.Screen)
             }
         }
+        web().let { w -> if (w > 0.01f) cobweb(res, w, ground, k, clock(), p.id) }
         if (p.popped) drawContext.canvas.restore()
     }
 }

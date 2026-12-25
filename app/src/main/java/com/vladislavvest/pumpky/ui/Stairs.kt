@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.IntSize
 import com.vladislavvest.pumpky.R
 import com.vladislavvest.pumpky.data.Jokes
 import com.vladislavvest.pumpky.tr
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -72,6 +73,11 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
     private var hopAt = -100f
     private var eyeAt = -100f
     private var look = Offset.Zero
+    // в глаз ткнули: зажмурился, заругался. С третьего раза смотрит весь лес
+    private var eyeTill = -100f
+    private var pokeAt = -100f
+    private var pokes = 0
+    private var crowdAt = -100f
     private val rollSoon = Chance(60f, 140f)
 
     // ступени поют
@@ -107,7 +113,8 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
     override val tricks = listOf(
         Trick(tr("Портал в арке", "Portal in the arch")) { t, s -> open(t, s) },
         Trick(tr("Тыква катится по ступеням", "A pumpkin rolls down the steps")) { t, s -> roll(t, s) },
-        Trick(tr("Дерево открывает глаз", "The tree opens an eye")) { t, s -> stare(EYE, t, s) },
+        Trick(tr("Дерево открывает глаз (ткни в него)", "The tree opens an eye (poke it)")) { t, s -> stare(EYE, t, s) },
+        Trick(tr("Глаз зовёт всех посмотреть", "The eye calls everyone to look")) { t, s -> stare(EYE, t, s); s.after(900) { pokes = 2; poke(clock, s) } },
         Trick(tr("Ступени поют (нажимай на них)", "The steps sing (tap them)")) { t, s -> TUNE.forEachIndexed { i, (n, at) -> s.after((at * 1000).toLong()) { sing(n, clock, s) } } },
         Trick(tr("Мыши вылетают из арки", "Bats fly out of the arch")) { t, s -> burst(t, s) },
         Trick(tr("Паук спускается (нажми на него)", "A spider comes down (tap it)")) { t, _ -> weave(t) },
@@ -233,9 +240,38 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
 
     private fun stare(p: Offset, t: Float, stage: Stage) {
         look = Offset(((p.x - EYE.x) / 120f).coerceIn(-1f, 1f), ((p.y - EYE.y) / 120f).coerceIn(-1f, 1f))
-        if (t - eyeAt in 0f..LOOK) return
-        eyeAt = t
+        if (t in eyeAt..eyeTill) {
+            if (t - eyeAt > 0.6f && t < eyeTill - 0.5f && (p - EYE).getDistance() < 95f) poke(t, stage)
+            return
+        }
+        eyeAt = t; eyeTill = t + LOOK; pokes = 0; pokeAt = -100f
         stage.sfx.creak()
+    }
+
+    /** Ткнули прямо в открытый глаз. */
+    private fun poke(t: Float, stage: Stage) {
+        if (t - pokeAt < 1.3f || t - crowdAt in 0f..CROWD) return
+        pokeAt = t; pokes++
+        stage.sfx.knock()
+        val third = pokes % 3 == 0
+        val secs = speak(if (third) tr("Ну всё. Ребята, смотрите, кто тут тычет!", "That's it. Everyone, look who's here!") else Jokes.next(Jokes.Kind.EYE), t + 0.45f) { it.toScreen(EYE.x + 40f, EYE.y - 80f) }
+        eyeTill = max(eyeTill, t + secs + 1.4f)
+        if (third) { crowdAt = t + 1.3f; eyeTill = crowdAt + CROWD; stage.after(1_300) { stage.sfx.whisper() } }
+    }
+
+    /** Из темноты разом смотрят десятки глаз, моргают и гаснут. */
+    private fun DrawScope.crowd(f: Fit, t: Float) {
+        val s = t - crowdAt
+        if (s !in 0f..CROWD) return
+        CROWD_EYES.forEachIndexed { i, e ->
+            val on = 0.09f * i
+            val a = smooth((s - on) / 0.25f) * (1f - smooth((s - CROWD + 0.35f) / 0.3f))
+            // все моргают вместе, один всегда опаздывает
+            val b = s - (if (i == 5) 0.35f else 0f)
+            val lid = if (b in 2.6f..2.84f) abs(b - 2.72f) / 0.12f else if (b in 3.1f..3.34f) abs(b - 3.22f) / 0.12f else 1f
+            val r = e[2] * f.k; val c = f.toScreen(e[0], e[1])
+            glowEye(Offset(c.x - r * 1.35f, c.y), r, lid * a, a); glowEye(Offset(c.x + r * 1.35f, c.y), r, lid * a, a)
+        }
     }
 
     private fun bow(t: Float, stage: Stage) {
@@ -266,7 +302,7 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
 
     override fun grab(p: Offset, minR: Float, t: Float, stage: Stage): Boolean {
         if (!spiderOut(t) || spiderFled > 0f || (p - Offset(WEB_X, spiderY(t) + 25f)).getDistance() > max(70f, minR * 1.3f)) return false
-        spiderFled = t; stage.sfx.rustle()
+        spiderFled = t
         return true
     }
 
@@ -330,6 +366,8 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
             }
         }
         treeEye(f, t)
+        hurt(f, t)
+        crowd(f, t)
         skeleton(f, t)
         flight(f, t)
         dangle(f, t)
@@ -385,14 +423,19 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
 
     /** На старом корне открывается глаз и следит за пальцем. */
     private fun DrawScope.treeEye(f: Fit, t: Float) {
-        val s = t - eyeAt
-        if (s !in 0f..LOOK) return
+        val s = t - eyeAt; val end = eyeTill - eyeAt
+        if (s < 0f || s > end) return
+        val u = t - pokeAt
+        // от тычка резко зажмурился, потом щурится и наливается красным
+        val squint = if (u !in 0f..4f) 1f else if (u < 0.75f) 1f - smooth(u / 0.08f) else 0.55f * smooth((u - 0.75f) / 0.2f) + 0.45f * smooth((u - 2.6f) / 1.2f)
+        val sore = if (u in 0f..6f) smooth(u / 0.3f) * (1f - smooth((u - 3.5f) / 2.5f)) else 0f
+        val jolt = if (u in 0f..0.6f) (1f - u / 0.6f) * 5f * sin(u * 60f) else 0f
         val blink = if (s % 1.9f in 1.4f..1.62f) kotlin.math.abs(s % 1.9f - 1.51f) / 0.11f else 1f
-        val open = smooth(s / 0.7f) * (1f - smooth((s - LOOK + 0.5f) / 0.5f)) * blink
-        val c = f.toScreen(EYE.x, EYE.y); val w = 27f * f.k; val h = 14f * f.k * open
+        val open = smooth(s / 0.7f) * (1f - smooth((s - end + 0.5f) / 0.5f)) * min(blink, squint)
+        val c = f.toScreen(EYE.x + jolt, EYE.y); val w = 27f * f.k; val h = 14f * f.k * open
         rotate(27f, c) {
             fun almond(w: Float, h: Float) = Path().apply { moveTo(c.x - w, c.y); cubicTo(c.x - w * 0.5f, c.y - 1.5f * h, c.x + w * 0.4f, c.y - 1.4f * h, c.x + w, c.y); cubicTo(c.x + w * 0.4f, c.y + 1.2f * h, c.x - w * 0.5f, c.y + 1.2f * h, c.x - w, c.y); close() }
-            val lids = smooth(s / 0.5f) * (1f - smooth((s - LOOK + 0.4f) / 0.4f))
+            val lids = smooth(s / 0.5f) * (1f - smooth((s - end + 0.4f) / 0.4f))
             // кора вокруг глаза темнеет и собирается в складки
             scale(1f, 0.62f, c) { drawCircle(Brush.radialGradient(0f to Color(0xFF050303).copy(alpha = 0.92f * lids), 0.55f to Color(0xFF0B0705).copy(alpha = 0.72f * lids), 1f to Color.Transparent, center = c, radius = w * 1.75f), w * 1.75f, c) }
             for (n in 1..2) drawPath(almond(w * (1.06f + 0.16f * n), h * (1.05f + 0.30f * n) + 2.4f * n * f.k), Color(0xFF6A4730).copy(alpha = lids * 0.55f / n), style = Stroke((2.6f - 0.6f * n) * f.k))
@@ -401,12 +444,32 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
                     drawRect(Brush.radialGradient(listOf(Color(0xFFB08A4C), Color(0xFF6B4A24), Color(0xFF1F1209)), c, w), Offset(c.x - w, c.y - w), Size(2 * w, 2 * w))
                     val e = Offset(c.x + look.x * w * 0.36f, c.y + look.y * h * 0.3f); val r = 13.5f * f.k
                     drawCircle(Brush.radialGradient(0f to Color(0xFFFFD257), 0.55f to Color(0xFFE07A18), 0.9f to Color(0xFF5A2106), 1f to Color(0xFF1C0A03), center = e, radius = r), r, e)
+                    if (sore > 0.01f) drawRect(Color(0xFFE0301C).copy(alpha = 0.42f * sore), Offset(c.x - w, c.y - w), Size(2 * w, 2 * w))
                     drawOval(Color(0xFF070302), Offset(e.x - 2.9f * f.k, e.y - 11.5f * f.k), Size(5.8f * f.k, 23f * f.k))
                     drawCircle(Color.White.copy(alpha = 0.75f), 1.9f * f.k, Offset(e.x - 4.4f * f.k, e.y - 4.6f * f.k))
                     drawRect(Brush.verticalGradient(listOf(Color(0xE6000000), Color.Transparent), c.y - 1.2f * h, c.y + 0.1f * h), Offset(c.x - w, c.y - w), Size(2 * w, w + 0.1f * h))
                 }
                 drawCircle(Brush.radialGradient(listOf(Color(0xFFFFA530).copy(alpha = 0.22f * open), Color.Transparent), c, w * 1.6f), w * 1.6f, c)
             }
+        }
+    }
+
+    /** После тычка: слеза и кусочки коры. */
+    private fun DrawScope.hurt(f: Fit, t: Float) {
+        val u = t - pokeAt
+        if (u !in 0f..3f) return
+        repeat(9) { i ->
+            val v = u - 0.03f * i
+            if (v !in 0f..1.1f) return@repeat
+            val side = (i - 4) * 26f + 12f * sin(i * 3.7f)
+            val c = f.toScreen(EYE.x + side * (0.5f + v), EYE.y - 90f * v + 330f * v * v)
+            rotate(v * 300f * (if (i % 2 == 0) 1f else -1f) + i * 40f, c) { drawRect(Color(0xFF5B402A).copy(alpha = 1f - smooth((v - 0.7f) / 0.4f)), Offset(c.x - 5f * f.k, c.y - 2.4f * f.k), Size((7f + 4f * (i % 3)) * f.k, 4.8f * f.k)) }
+        }
+        val w = u - 1.0f
+        if (w in 0f..1.6f) {
+            val r = 6.5f * f.k * smooth(w / 0.4f); val c = f.toScreen(EYE.x - 14f, EYE.y + 14f + 95f * max(0f, w - 0.45f) * max(0f, w - 0.45f) + 8f * w); val a = 1f - smooth((w - 1.25f) / 0.35f)
+            val drop = Path().apply { moveTo(c.x, c.y - 2.1f * r); cubicTo(c.x + 0.3f * r, c.y - 1.1f * r, c.x + r, c.y - 0.6f * r, c.x + r, c.y); cubicTo(c.x + r, c.y + 1.3f * r, c.x - r, c.y + 1.3f * r, c.x - r, c.y); cubicTo(c.x - r, c.y - 0.6f * r, c.x - 0.3f * r, c.y - 1.1f * r, c.x, c.y - 2.1f * r); close() }
+            if (r > 0.3f) { drawPath(drop, Brush.linearGradient(listOf(Color(0xFFFFE2A8), Color(0xFFD98A2B)), Offset(c.x - r, c.y - 2 * r), Offset(c.x + r, c.y + r)), alpha = a * 0.9f); drawCircle(Color.White.copy(alpha = 0.8f * a), r * 0.24f, Offset(c.x - r * 0.35f, c.y - r * 0.1f)) }
         }
     }
 
@@ -592,6 +655,13 @@ class StairsScene(res: Resources) : Living(res, R.drawable.stairs, R.drawable.st
         val BOULDER = listOf(Offset(0f, 1135f), Offset(15f, 1125f), Offset(60f, 1100f), Offset(140f, 1105f), Offset(230f, 1130f), Offset(300f, 1160f), Offset(350f, 1200f), Offset(420f, 1290f))
         const val ROLL = 6.2f
         const val LOOK = 5.5f
+        /** Сколько смотрит весь лес. */
+        const val CROWD = 5f
+        /** Где в темноте прячутся глаза: место и размер. */
+        val CROWD_EYES = listOf(
+            floatArrayOf(62f, 742f, 9f), floatArrayOf(300f, 756f, 8f), floatArrayOf(128f, 806f, 7f), floatArrayOf(196f, 590f, 8f), floatArrayOf(330f, 640f, 7f), floatArrayOf(60f, 585f, 10f),
+            floatArrayOf(236f, 838f, 7f), floatArrayOf(44f, 846f, 8f), floatArrayOf(760f, 620f, 8f), floatArrayOf(850f, 720f, 10f), floatArrayOf(800f, 860f, 9f), floatArrayOf(885f, 560f, 7f), floatArrayOf(700f, 540f, 7f),
+        )
         val EYE = Offset(203f, 676f)
         /** Где фонарь у гостя в каждой позе, в долях картинки. */
         val LIGHTS = listOf(Offset(0.234f, 0.41f), Offset(0.458f, 0.41f), Offset(0.41f, 0.64f), Offset(0.224f, 0.47f))

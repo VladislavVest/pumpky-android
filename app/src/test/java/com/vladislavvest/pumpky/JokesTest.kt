@@ -15,8 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JokesTest {
-    private val PAIRS = setOf(Jokes.Kind.TALK, Jokes.Kind.COURT, Jokes.Kind.GOSSIP, Jokes.Kind.SPILL, Jokes.Kind.QUARREL)
-    private val SHORT = setOf(Jokes.Kind.TUG, Jokes.Kind.SPILL, Jokes.Kind.CROWN, Jokes.Kind.QUARREL)
+    private val PAIRS = setOf(Jokes.Kind.TALK, Jokes.Kind.COURT, Jokes.Kind.GOSSIP, Jokes.Kind.SPILL, Jokes.Kind.QUARREL, Jokes.Kind.RAIN, Jokes.Kind.NEWYEAR)
+    private val SHORT = setOf(Jokes.Kind.TUG, Jokes.Kind.SPILL, Jokes.Kind.CROWN, Jokes.Kind.QUARREL, Jokes.Kind.EYE, Jokes.Kind.RAIN, Jokes.Kind.NEWYEAR)
     private val all = Jokes.split("один\nдва\n+ три\n+ четыре\nпять\n\nшесть\n", blocks = false)
 
     @Test fun `круг без повторов, продолжения идут подряд`() {

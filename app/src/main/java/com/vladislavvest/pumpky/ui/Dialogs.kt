@@ -105,8 +105,15 @@ fun EditDialog(p: Pumpkin, onClose: () -> Unit) {
     var text by remember(p.id) { mutableStateOf(TextFieldValue(p.title, TextRange(p.title.length))) }
     var sure by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    fun save() { if (text.text.trim() != p.title) game.rename(p.id, text.text); onClose() }
+    // клавиатура сразу нужна только безымянной тыкве
+    LaunchedEffect(Unit) { if (p.title.isBlank()) runCatching { focus.requestFocus() } }
+    val keys = androidx.compose.ui.platform.LocalFocusManager.current
+    val plan = remember(p.id) { PlanDraft(p) }
+    fun save() {
+        if (text.text.trim() != p.title) game.rename(p.id, text.text)
+        if (plan.changed) game.plan(p.id, plan.repeat, plan.min, plan.days)
+        onClose()
+    }
     ForestDialog(::save) {
         DialogTitle(tr("Что за задача?", "What's the task?"))
         OutlinedTextField(
@@ -117,6 +124,7 @@ fun EditDialog(p: Pumpkin, onClose: () -> Unit) {
             keyboardActions = KeyboardActions(onDone = { save() }),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Pal.Amber, unfocusedBorderColor = Pal.PanelBorder, cursorColor = Pal.Orange),
         )
+        PlanRows(plan) { keys.clearFocus() }
         PrimaryButton(tr("Готово", "Done"), Modifier.fillMaxWidth()) { save() }
         if (game.state.pumpkins.size > 1) GhostButton(
             if (sure) tr("Точно удалить? Нажми ещё раз", "Delete for sure? Tap again") else tr("🗑 Удалить тыкву", "🗑 Delete pumpkin"),
@@ -365,7 +373,7 @@ fun rememberExit(hint: () -> Unit): () -> Unit {
 
 /** Уведомления запрещены: с погашенным экраном таймер промолчит, об этом надо сказать сразу. */
 @Composable
-private fun Unheard() {
+internal fun Unheard() {
     val app = PumpkyApp.instance
     // пока не спрашивали разрешение, предупреждать рано: спросим, когда таймер запустят
     if (!app.prefs.askedNotify && android.os.Build.VERSION.SDK_INT >= 33 || com.vladislavvest.pumpky.notify.Notifier.allowed(app)) return
@@ -414,6 +422,7 @@ fun SignalDialogs() {
     val w = game.world
     val goal = w.glades.firstOrNull { it.goalReached > 0 }
     val rest = w.glades.firstOrNull { it.breakOver }
+    val rung = w.glades.firstNotNullOfOrNull { g -> (g.pumpkins + g.kept).firstOrNull { it.rang }?.let { g to it } }
     /** Когда полян несколько, пишем, с какой позвали. */
     @Composable fun from(g: GameState) { if (w.glades.size > 1) Text(game.gladeName(g), style = MaterialTheme.typography.titleSmall, color = Pal.Amber) }
     when {
@@ -421,6 +430,17 @@ fun SignalDialogs() {
             Text("⏱️", fontSize = 40.sp)
             DialogTitle(tr("Время вышло!", "Time is up!"))
             PrimaryButton(tr("Хорошо", "OK"), Modifier.fillMaxWidth()) { game.dismissAlarm() }
+        }
+        rung != null -> ForestDialog({ game.answer(rung.first.id, rung.second.id) }) {
+            val (g, p) = rung
+            OwlHead()
+            from(g)
+            DialogTitle(game.titleOf(g, p))
+            DialogText(tr("Угу! Пора, сова напоминает.", "Hoo! It's time, says the owl."))
+            // дело ждёт новой сессии: лопать пока нечего
+            if (g.pumpkins.any { it.id == p.id }) TwoButtons(tr("Через 10 минут", "In 10 minutes"), { game.answer(g.id, p.id, later = 10) }, tr("Сделано", "Done"), { game.answerDone(g.id, p.id) })
+            else GhostButton(tr("Через 10 минут", "In 10 minutes"), Modifier.fillMaxWidth()) { game.answer(g.id, p.id, later = 10) }
+            GhostButton(tr("Хорошо, помню", "OK, got it"), Modifier.fillMaxWidth()) { game.answer(g.id, p.id) }
         }
         goal != null -> ForestDialog({ }, dismissable = false) {
             val span = goalSpan(goal.goalReached, goal.goalByWork)
