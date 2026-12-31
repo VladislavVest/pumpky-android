@@ -11,7 +11,8 @@
 - `water1.wav`, `water2.wav`: из «40 CC0 water / splash / slime SFX» by rubberduck, https://opengameart.org/content/40-cc0-water-splash-slime-sfx , CC0 1.0. Обрезаны, смягчены и сделаны тише.
 - `creak.wav`: из «100 CC0 SFX #2» by rubberduck, https://opengameart.org/content/100-cc0-sfx-2 , CC0 1.0. Обрезан, смягчён и сделан гораздо тише.
 - `caw.wav`: «Crow Caw» by Jofae, https://freesound.org/people/Jofae/sounds/361470/ , CC0 1.0. Обрезан, смягчён и сделан тише.
-- `alarm`, `pop1`…`pop7`, `grow`, `wind1`, `wind2`, `thunder4`…`thunder6`: звуки Vestimo Studio из Pumpky для компьютера.
+- Из библиотеки [SoundDino](https://sounddino.com/), бесплатно, в том числе для коммерческих приложений, указывать автора не обязательно: `alarm` («Crow screaming sound effect 3»), `wind1` («single howling wind»), `wind2` («wind single short soft»), `thunder4` («A bright flash of lightning from an approaching thunderstorm»), `thunder5` («Thunder (single hit)»), `thunder6` («Thunder Strike»).
+- `pop1`…`pop7`, `grow`: из Pumpky для компьютера, скачаны с сайта бесплатных звуков, названия в файлах не сохранились.
 - `click`, `stomp`, `fire`, `snow`, `paws`, `wings`, `owl`, `purr`, `hiss`, `bones`, `squeak`, `note`, `bell`, `golden`, `chime`: созданы для Pumpky.
 - `intro.ogg` (заставка): фрагмент «Autumn, fall background», Pixabay, [Pixabay Content License](https://pixabay.com/service/license-summary/). Обрезан, сделан громче.
 
